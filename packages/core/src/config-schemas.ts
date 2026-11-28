@@ -9,6 +9,7 @@ export const RunnerTypeSchema = z.enum([
 	"codex",
 	"cursor",
 	"opencode",
+	"antigravity",
 ]);
 export type RunnerType = z.infer<typeof RunnerTypeSchema>;
 
@@ -123,6 +124,45 @@ export const OpenCodeConfigSchema = z.object({
 	stateScope: OpenCodeStateScopeSchema.optional(),
 	config: JsonObjectSchema.optional(),
 });
+
+/**
+ * Google Antigravity harness settings (opt-in `antigravity` runner).
+ *
+ * The runner drives the official `google-antigravity` Python SDK. It
+ * authenticates only through documented API paths — a Gemini API key, Vertex
+ * AI, or an OpenAI-compatible local endpoint — never consumer Antigravity
+ * logins.
+ */
+export const AntigravityProviderSchema = z.enum([
+	"gemini-api",
+	"vertex",
+	"openai-compatible",
+]);
+export type AntigravityProvider = z.infer<typeof AntigravityProviderSchema>;
+
+export const AntigravityConfigSchema = z.object({
+	/** Python 3.10+ interpreter with `google-antigravity` installed. Defaults to `python3`. */
+	pythonPath: z.string().optional(),
+	/**
+	 * Authentication/model provider. Inferred when omitted: `openai-compatible`
+	 * if `baseUrl` is set, `vertex` if `GOOGLE_GENAI_USE_VERTEXAI` is set,
+	 * otherwise `gemini-api` (requires `GEMINI_API_KEY`).
+	 */
+	provider: AntigravityProviderSchema.optional(),
+	/** OpenAI-compatible base URL for local models (e.g. `http://127.0.0.1:11434/v1`). */
+	baseUrl: z.string().optional(),
+	/** Vertex AI project (falls back to `GOOGLE_CLOUD_PROJECT`). */
+	vertexProject: z.string().optional(),
+	/** Vertex AI location (falls back to `GOOGLE_CLOUD_LOCATION`, then `us-central1`). */
+	vertexLocation: z.string().optional(),
+	/** Apply the SDK's lightweight preset (smaller prompts for small local models). */
+	lightweight: z.boolean().optional(),
+	/** Run `run_command` inside the SDK's OS sandbox when the platform supports it. */
+	commandSandbox: z.boolean().optional(),
+	/** Per-command timeout for `run_command`, in seconds. */
+	commandTimeoutSeconds: z.number().positive().optional(),
+});
+export type AntigravityConfig = z.infer<typeof AntigravityConfigSchema>;
 
 /**
  * Tool restriction options for label-based prompts
@@ -463,6 +503,12 @@ export const EdgeConfigSchema = z.object({
 
 	/** Global OpenCode runtime config overrides */
 	opencode: OpenCodeConfigSchema.optional(),
+
+	/** Default model for the Antigravity runner (e.g. "gemini-3-flash", or a local model name like "qwen3:8b") */
+	antigravityDefaultModel: z.string().optional(),
+
+	/** Google Antigravity harness settings for the opt-in `antigravity` runner */
+	antigravity: AntigravityConfigSchema.optional(),
 
 	/**
 	 * Default runner/harness to use when no runner is specified via labels or description tags.

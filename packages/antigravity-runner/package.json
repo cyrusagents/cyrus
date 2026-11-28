@@ -1,0 +1,35 @@
+{
+	"name": "cyrus-antigravity-runner",
+	"version": "0.2.86",
+	"description": "Google Antigravity SDK runner for Cyrus (opt-in)",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/cyrusagents/cyrus.git",
+		"directory": "packages/antigravity-runner"
+	},
+	"type": "module",
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"files": [
+		"dist",
+		"python/cyrus_antigravity_bridge.py"
+	],
+	"scripts": {
+		"build": "tsgo",
+		"dev": "tsgo --watch",
+		"test": "vitest",
+		"test:run": "vitest run --passWithNoTests",
+		"typecheck": "tsgo --noEmit"
+	},
+	"dependencies": {
+		"cyrus-core": "workspace:*"
+	},
+	"devDependencies": {
+		"@types/node": "^20.0.0",
+		"@typescript/native-preview": "7.0.0-dev.20260707.2",
+		"vitest": "^4.1.12"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

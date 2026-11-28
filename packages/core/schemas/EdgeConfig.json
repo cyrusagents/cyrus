@@ -610,9 +610,44 @@
 			},
 			"additionalProperties": false
 		},
+		"antigravityDefaultModel": {
+			"type": "string"
+		},
+		"antigravity": {
+			"type": "object",
+			"properties": {
+				"pythonPath": {
+					"type": "string"
+				},
+				"provider": {
+					"type": "string",
+					"enum": ["gemini-api", "vertex", "openai-compatible"]
+				},
+				"baseUrl": {
+					"type": "string"
+				},
+				"vertexProject": {
+					"type": "string"
+				},
+				"vertexLocation": {
+					"type": "string"
+				},
+				"lightweight": {
+					"type": "boolean"
+				},
+				"commandSandbox": {
+					"type": "boolean"
+				},
+				"commandTimeoutSeconds": {
+					"type": "number",
+					"exclusiveMinimum": 0
+				}
+			},
+			"additionalProperties": false
+		},
 		"defaultRunner": {
 			"type": "string",
-			"enum": ["claude", "gemini", "codex", "cursor", "opencode"]
+			"enum": ["claude", "gemini", "codex", "cursor", "opencode", "antigravity"]
 		},
 		"defaultModel": {
 			"type": "string"

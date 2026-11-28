@@ -8,6 +8,10 @@ import type { Issue } from "./issue-tracker/types.js";
 
 // Re-export schemas and types from config-schemas
 export {
+	type AntigravityConfig,
+	AntigravityConfigSchema,
+	type AntigravityProvider,
+	AntigravityProviderSchema,
 	type EdgeConfig,
 	type EdgeConfigPayload,
 	EdgeConfigPayloadSchema,

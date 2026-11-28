@@ -602,6 +602,32 @@ profile and uses the corresponding native Codex mode.
 
 ---
 
+### `antigravity` and `antigravityDefaultModel`
+
+Configure the opt-in Google Antigravity runner, which drives the official
+`google-antigravity` Python SDK. It authenticates with a Gemini API key,
+Vertex AI, or an OpenAI-compatible local model, and never with consumer
+Antigravity logins.
+
+```json
+{
+  "antigravity": {
+    "pythonPath": "~/.cyrus/antigravity-venv/bin/python",
+    "provider": "openai-compatible",
+    "baseUrl": "http://127.0.0.1:11434/v1",
+    "lightweight": true
+  },
+  "antigravityDefaultModel": "qwen3:8b"
+}
+```
+
+Select it per issue with the `antigravity` label, an `antigravity/<model>`
+label, or `[agent=antigravity]`. See [ANTIGRAVITY.md](./ANTIGRAVITY.md) for
+providers, permissions, and troubleshooting. Changes apply to newly started
+runners; removing the `antigravity` block restores its defaults.
+
+---
+
 ### `toolApprovalMode`
 
 Controls how tool calls are approved in Claude and Codex issue sessions (Linear,

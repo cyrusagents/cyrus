@@ -171,9 +171,25 @@ function createEdgeWorkerConfig(): EdgeWorkerConfig {
 				| "claude"
 				| "gemini"
 				| "codex"
-				| "cursor",
+				| "cursor"
+				| "opencode"
+				| "antigravity",
 		}),
 		codexDefaultModel: process.env.CODEX_MODEL || "gpt-6.2-sol",
+		// Antigravity harness validation, e.g. against a local Ollama model:
+		// ANTIGRAVITY_PYTHON=<venv>/bin/python ANTIGRAVITY_BASE_URL=http://127.0.0.1:11434/v1
+		// ANTIGRAVITY_MODEL=qwen3:8b, then label an issue `antigravity`.
+		...(process.env.ANTIGRAVITY_MODEL && {
+			antigravityDefaultModel: process.env.ANTIGRAVITY_MODEL,
+		}),
+		...((process.env.ANTIGRAVITY_PYTHON ||
+			process.env.ANTIGRAVITY_BASE_URL) && {
+			antigravity: {
+				pythonPath: process.env.ANTIGRAVITY_PYTHON,
+				baseUrl: process.env.ANTIGRAVITY_BASE_URL,
+				lightweight: process.env.ANTIGRAVITY_LIGHTWEIGHT === "1",
+			},
+		}),
 		// Enable all tools including Edit(**), Bash, etc. for full testing capability
 		linearAllowedTools: getAllTools(),
 		// CLI platform needs a linearWorkspaces entry so the CLIIssueTrackerService

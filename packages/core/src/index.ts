@@ -73,6 +73,8 @@ export type {
 } from "./CyrusAgentSession.js";
 // Configuration types
 export type {
+	AntigravityConfig,
+	AntigravityProvider,
 	EdgeConfig,
 	EdgeConfigPayload,
 	EdgeWorkerConfig,
@@ -94,6 +96,8 @@ export type {
 	UserIdentifier,
 } from "./config-types.js";
 export {
+	AntigravityConfigSchema,
+	AntigravityProviderSchema,
 	EdgeConfigPayloadSchema,
 	// Zod schemas for runtime validation
 	EdgeConfigSchema,

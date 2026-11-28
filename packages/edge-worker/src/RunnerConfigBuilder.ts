@@ -428,6 +428,15 @@ export class RunnerConfigBuilder {
 			modelOverride = this.runnerSelector.getDefaultModelForRunner("opencode");
 			fallbackModelOverride =
 				this.runnerSelector.getDefaultFallbackModelForRunner("opencode");
+		} else if (
+			input.session.antigravitySessionId &&
+			runnerType !== "antigravity"
+		) {
+			runnerType = "antigravity";
+			modelOverride =
+				this.runnerSelector.getDefaultModelForRunner("antigravity");
+			fallbackModelOverride =
+				this.runnerSelector.getDefaultFallbackModelForRunner("antigravity");
 		}
 
 		// Log model override if found

@@ -4,6 +4,8 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+- Add the `cyrus-antigravity-runner` package: a TypeScript runner plus a bundled Python NDJSON bridge to the `google-antigravity` SDK, with tool-policy translation, MCP translation, and fake-bridge and opt-in live (local model) tests. Wire the `antigravity` runner type through core config, edge-worker selection and resume, hot reload, the CLI, and the release package list. Consolidate runner-type detection in `AgentSessionManager` into lookup tables. (CYPACK-1667)
+
 ## [0.2.86] - 2026-11-25
 
 - Release 0.2.86 (CYPACK-1661); no internal-only changes since 0.2.85.
