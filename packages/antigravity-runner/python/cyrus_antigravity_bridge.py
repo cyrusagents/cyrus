@@ -324,6 +324,29 @@ def build_mcp_servers(servers: list[dict[str, Any]], ag_types):
 # ---------------------------------------------------------------------------
 
 
+def preflight_openai_compatible(base_url: str, timeout: float = 5.0) -> None:
+  """Fail fast when a local model server is not reachable.
+
+  The harness retries an unreachable endpoint for a long time, which would
+  leave the Cyrus session hanging. Only connection-level failures are fatal;
+  any HTTP response (even 401/404) means the server is up.
+  """
+  import urllib.error  # pylint: disable=import-outside-toplevel
+  import urllib.request  # pylint: disable=import-outside-toplevel
+
+  url = base_url.rstrip("/") + "/models"
+  try:
+    with urllib.request.urlopen(url, timeout=timeout):  # noqa: S310
+      return
+  except urllib.error.HTTPError:
+    return
+  except Exception as e:  # pylint: disable=broad-exception-caught
+    raise BridgeError(
+        "provider_unavailable",
+        f"Could not reach the model server at {base_url} ({e}).",
+    ) from e
+
+
 def build_agent_config(cfg: dict[str, Any], ag, ag_hooks, ag_types, ag_policy, post_hook):
   enabled = []
   for name in cfg.get("enabledTools") or []:
@@ -418,6 +441,7 @@ def build_agent_config(cfg: dict[str, Any], ag, ag_hooks, ag_types, ag_policy, p
           " model (antigravityDefaultModel, a [model=...] tag, or an"
           " antigravity/<model> label).",
       )
+    preflight_openai_compatible(base_url)
     config = ag.LocalOpenAIAgentConfig(model=model, base_url=base_url, **common)
   else:
     raise BridgeError(
@@ -442,10 +466,17 @@ def truncate(text: str, limit: int = MAX_RESULT_CHARS) -> str:
   return text[:limit] + f"\n\n[truncated {len(text) - limit} characters]"
 
 
+# Placeholder the harness reports for builtin tools whose output it keeps
+# internal (e.g. view_file); not useful as an activity result.
+_PLACEHOLDER_RESULTS = {"Tool execution"}
+
+
 def stringify_result(value: Any) -> str:
   if value is None:
     return ""
   if isinstance(value, str):
+    if value in _PLACEHOLDER_RESULTS:
+      return ""
     # Some harness tools return a JSON-encoded string; unwrap it for display.
     if value.startswith('"') and value.endswith('"'):
       try:
@@ -455,6 +486,16 @@ def stringify_result(value: Any) -> str:
       except json.JSONDecodeError:
         pass
     return value
+  # SDK result models (RunCommandResult, ListDirectoryResult, ...) define a
+  # readable __str__; prefer it over a JSON dump of their fields.
+  if hasattr(value, "model_dump"):
+    try:
+      text = str(value)
+      if text and not text.startswith(type(value).__name__ + "("):
+        return text
+      return json.dumps(value.model_dump(mode="json"), indent=2)
+    except Exception:  # pylint: disable=broad-exception-caught
+      return str(value)
   try:
     return json.dumps(value, default=str, indent=2)
   except Exception:  # pylint: disable=broad-exception-caught
@@ -488,6 +529,18 @@ class Session:
     self.emitted_results: set[str] = set()
     self.emitted_calls: dict[str, str] = {}
     self.emitted_steps: set[str] = set()
+    # post_tool_call can fire before the step stream reports the call; hold
+    # such results until the matching tool_call has been emitted.
+    self.pending_results: dict[str, dict[str, Any]] = {}
+    # asyncio only keeps weak references to tasks; hold them so the stdin
+    # reader (and cancel requests) cannot be garbage-collected mid-session.
+    self.background: set[asyncio.Future] = set()
+
+  def spawn(self, awaitable) -> asyncio.Future:
+    task = asyncio.ensure_future(awaitable)
+    self.background.add(task)
+    task.add_done_callback(self.background.discard)
+    return task
 
   async def read_stdin(self) -> None:
     loop = asyncio.get_running_loop()
@@ -528,7 +581,7 @@ class Session:
   def request_cancel(self) -> None:
     if self.turn_active and self.conversation is not None and not self.cancel_requested:
       self.cancel_requested = True
-      asyncio.ensure_future(self.conversation.cancel())
+      self.spawn(self.conversation.cancel())
 
   async def control_loop(self) -> None:
     while True:
@@ -540,23 +593,28 @@ class Session:
     @ag_hooks.post_tool_call
     def _cyrus_post_tool_call(result):
       # ToolResult.id is the model's call id; step_id matches the TOOL_CALL
-      # step id we reported in the tool_call event.
-      call_id = (
-          result.step_id
-          if result.step_id in session.emitted_calls
-          else result.id or result.step_id or ""
-      )
+      # step id we report in the tool_call event.
+      call_id = result.step_id or result.id or ""
+      logging.debug("post_tool_call id=%s step_id=%s name=%s", result.id, result.step_id, result.name)
       if call_id in session.emitted_results:
         return
-      session.emitted_results.add(call_id)
-      emit({
+      payload = {
           "type": "tool_result",
           "id": call_id,
           "name": str(getattr(result.name, "value", result.name)),
           "serverName": result.server_name,
-          "result": truncate(stringify_result(result.result)),
+          "result": "",
           "error": result.error,
-      })
+      }
+      try:
+        payload["result"] = truncate(stringify_result(result.result))
+      except Exception as e:  # pylint: disable=broad-exception-caught
+        logging.warning("Could not render result of %s: %s", call_id, e)
+      if call_id in session.emitted_calls:
+        session.emitted_results.add(call_id)
+        emit(payload)
+      else:
+        session.pending_results[call_id] = payload
 
     return _cyrus_post_tool_call
 
@@ -596,6 +654,11 @@ class Session:
               "args": call.args,
               "path": call.canonical_path,
           })
+          logging.debug("tool_call id=%s name=%s", call_id, name)
+          early = self.pending_results.pop(call_id, None)
+          if early is not None and call_id not in self.emitted_results:
+            self.emitted_results.add(call_id)
+            emit(early)
       # DONE results arrive via the post_tool_call hook (which carries the
       # output). ERROR/CANCELED steps may never reach the hook, so close them
       # here; anything still open is flushed at the end of the turn.
@@ -638,7 +701,7 @@ class Session:
     conversation = self.conversation
     self.turn_active = True
     self.cancel_requested = False
-    control = asyncio.ensure_future(self.control_loop())
+    control = self.spawn(self.control_loop())
     cancelled = False
     error: tuple[str, str] | None = None
     try:
@@ -680,12 +743,14 @@ class Session:
     })
 
   async def main(self) -> int:
-    asyncio.ensure_future(self.read_stdin())
+    self.spawn(self.read_stdin())
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
       try:
+        # Route through the inbox so whichever loop is waiting wakes up.
         loop.add_signal_handler(
-            sig, lambda: self.handle_control({"type": "end", "force": True})
+            sig,
+            lambda: self.inbox.put_nowait({"type": "end", "force": True}),
         )
       except (NotImplementedError, RuntimeError):
         pass

@@ -5,6 +5,7 @@ Behaviour is selected with FAKE_BRIDGE_MODE:
   slow    - each prompt waits for a cancel before completing (cancelled)
   fatal   - emits a missing_credentials fatal error and exits
   crash   - exits with status 3 without an exit event
+  hang    - like normal, but never exits after a graceful end (shutdown hang)
 Every received message is appended to FAKE_BRIDGE_LOG as JSON.
 """
 
@@ -78,6 +79,10 @@ while True:
   kind = message["type"]
   if kind == "end":
     ending = True
+    if MODE == "hang" and not message.get("force"):
+      import time
+      while True:
+        time.sleep(1)
     if message.get("force"):
       break
     continue

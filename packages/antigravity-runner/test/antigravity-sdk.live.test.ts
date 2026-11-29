@@ -120,7 +120,16 @@ describeLive("Antigravity SDK live smoke (local model)", () => {
 				(u) => u.name === "Bash" && /echo CYRUS_SMOKE_OK/.test(u.input.command),
 			);
 			if (echo) {
-				expect(JSON.stringify(messages)).toContain("CYRUS_SMOKE_OK");
+				// The command's real output must come back as its tool result.
+				const results = messages.flatMap((m: any) =>
+					m.type === "user"
+						? m.message.content.filter((b: any) => b.type === "tool_result")
+						: [],
+				);
+				const echoResult = results.find(
+					(b: any) => b.tool_use_id === (echo as any).id,
+				);
+				expect(echoResult?.content).toContain("CYRUS_SMOKE_OK");
 			}
 			// Conversation state lives under the Cyrus home, not ~/.gemini.
 			expect(existsSync(join(home, "antigravity", "conversations"))).toBe(true);

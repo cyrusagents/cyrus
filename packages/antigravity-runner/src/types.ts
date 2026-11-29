@@ -47,6 +47,8 @@ export interface AntigravityRunnerConfig
 	bridgeScriptPath?: string;
 	/** Grace period before SIGTERM / SIGKILL on stop (ms). */
 	stopGraceMs?: number;
+	/** Grace period for a normal shutdown after the last turn (ms). */
+	endGraceMs?: number;
 }
 
 export interface AntigravitySessionInfo extends AgentSessionInfo {

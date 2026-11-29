@@ -21,6 +21,7 @@ import type {
 export const ANTIGRAVITY_BRIDGE_PROTOCOL = 1;
 const STDERR_TAIL_BYTES = 4000;
 const DEFAULT_STOP_GRACE_MS = 5000;
+const DEFAULT_END_GRACE_MS = 30_000;
 
 export declare interface AntigravityRunner {
 	on<K extends keyof AntigravityRunnerEvents>(
@@ -147,17 +148,30 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 		this.endSent = true;
 		this.send({ type: "end", force: true });
 		this.child.stdin?.end();
-		const grace = this.config.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
+		this.scheduleKill(this.config.stopGraceMs ?? DEFAULT_STOP_GRACE_MS);
+	}
+
+	/** Escalate to SIGTERM, then SIGKILL, if the bridge has not exited. */
+	private scheduleKill(graceMs: number): void {
 		const child = this.child;
-		this.killTimers.push(
+		if (!child) return;
+		const timers = [
 			setTimeout(() => {
-				if (child.exitCode === null) child.kill("SIGTERM");
-			}, grace),
+				if (child.exitCode === null && child.signalCode === null) {
+					this.config.logger?.warn(
+						"[AntigravityRunner] Bridge did not exit in time; sending SIGTERM",
+					);
+					child.kill("SIGTERM");
+				}
+			}, graceMs),
 			setTimeout(() => {
-				if (child.exitCode === null) child.kill("SIGKILL");
-			}, grace * 2),
-		);
-		for (const timer of this.killTimers) timer.unref?.();
+				if (child.exitCode === null && child.signalCode === null) {
+					child.kill("SIGKILL");
+				}
+			}, graceMs * 2),
+		];
+		for (const timer of timers) timer.unref?.();
+		this.killTimers.push(...timers);
 	}
 
 	isRunning(): boolean {
@@ -256,7 +270,13 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 			processError,
 		});
 		const fatal = this.mapper.getFatalError();
-		if (!this.wasStopped && (fatal || processError)) {
+		// The error result already carries the message; only emit "error" when
+		// someone listens (an unhandled EventEmitter "error" would throw).
+		if (
+			!this.wasStopped &&
+			(fatal || processError) &&
+			this.listenerCount("error") > 0
+		) {
 			this.emit(
 				"error",
 				new Error(
@@ -350,6 +370,18 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 					finish();
 					return;
 				}
+				if (
+					this.endSent &&
+					this.turnsCompleted > 0 &&
+					this.turnsCompleted >= this.promptsSent
+				) {
+					// Every turn finished; only the harness shutdown misbehaved.
+					this.config.logger?.warn(
+						`[AntigravityRunner] Bridge ended with ${signal ?? `exit code ${code}`} after all turns completed`,
+					);
+					finish();
+					return;
+				}
 				const tail = this.stderrTail.trim().split("\n").slice(-15).join("\n");
 				finish(
 					`Antigravity bridge exited unexpectedly (${signal ? `signal ${signal}` : `exit code ${code}`}).${tail ? `\n${tail}` : ""}`,
@@ -381,6 +413,8 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 			this.turnFinished = true;
 			this.endSent = true;
 			this.send({ type: "end", force: false });
+			// Harness shutdown should take seconds; never let it pin the session.
+			this.scheduleKill(this.config.endGraceMs ?? DEFAULT_END_GRACE_MS);
 		}
 		this.mapper.handle(event);
 	}

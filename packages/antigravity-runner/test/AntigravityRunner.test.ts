@@ -232,6 +232,22 @@ describe("AntigravityRunner", () => {
 		expect(messages.filter((m) => m.type === "result")).toEqual([]);
 	});
 
+	it("kills a bridge that hangs on shutdown after its turns completed", async () => {
+		const { runner, messages, errors } = makeRunner("hang", {
+			endGraceMs: 200,
+		});
+		const info = await runner.start("hello");
+
+		expect(info.isRunning).toBe(false);
+		expect(errors).toEqual([]);
+		const results = messages.filter((m) => m.type === "result") as any[];
+		expect(results).toHaveLength(1);
+		expect(results[0]).toMatchObject({
+			subtype: "success",
+			result: "echo: hello",
+		});
+	});
+
 	it("turns fatal bridge errors into an actionable error result", async () => {
 		const { runner, messages, errors } = makeRunner("fatal", {
 			baseUrl: undefined,
