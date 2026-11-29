@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Opt-in Google Antigravity runner. Select it with an `antigravity` label, an `antigravity/<model>` label, or `[agent=antigravity]` to run a session on Google's Antigravity harness through the official Python SDK. It authenticates with a Gemini API key, Vertex AI, or a free local model server such as Ollama. Consumer Antigravity logins are never used. Cyrus's tool allowlist is enforced deny-by-default, follow-up comments continue the same conversation, and stop cancels the running turn. Setup errors (Python, SDK, credentials, unreachable model) are posted with the fix. See `docs/ANTIGRAVITY.md`. (CYPACK-1667)
+- Opt-in Google Antigravity runner. Select it with an `antigravity` label, an `antigravity/<model>` label, or `[agent=antigravity]` to run a session on Google's Antigravity harness through the official Python SDK. It authenticates with a Gemini API key, Vertex AI, or a free local model server such as Ollama. Consumer Antigravity logins are never used. Cyrus's tool allowlist is enforced deny-by-default, follow-up comments continue the same conversation, and stop cancels the running turn. Setup errors (Python, SDK, credentials, unreachable model) are posted with the fix. See `docs/ANTIGRAVITY.md`. ([CYPACK-1667](https://linear.app/cyrusai/issue/CYPACK-1667/integrate-the-google-antigravity-harness-into-cyrus), [#1632](https://github.com/cyrusagents/cyrus/pull/1632))
 
 ## [0.2.86] - 2026-11-25
 
