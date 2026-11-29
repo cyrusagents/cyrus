@@ -1,4 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	AntigravityRunner,
 	resolveAntigravityProvider,
+	resolvePythonInterpreter,
 } from "../src/AntigravityRunner.js";
 import type { AntigravityRunnerConfig } from "../src/types.js";
 
@@ -313,3 +322,57 @@ async function waitFor(predicate: () => boolean, timeoutMs = 5000) {
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 }
+
+describe("resolvePythonInterpreter", () => {
+	it("expands a leading ~/ and leaves bare commands and other paths untouched", () => {
+		const home = process.env.HOME as string;
+		expect(
+			resolvePythonInterpreter("~/.cyrus/antigravity-venv/bin/python", {}),
+		).toBe(join(home, ".cyrus/antigravity-venv/bin/python"));
+		expect(resolvePythonInterpreter("/opt/venv/bin/python", {})).toBe(
+			"/opt/venv/bin/python",
+		);
+		expect(resolvePythonInterpreter(undefined, {})).toBe("python3");
+		expect(resolvePythonInterpreter("python3.12", {})).toBe("python3.12");
+		expect(
+			resolvePythonInterpreter(undefined, {
+				CYRUS_ANTIGRAVITY_PYTHON: "~/py/bin/python",
+			}),
+		).toBe(join(home, "py/bin/python"));
+	});
+
+	it("spawns the bridge through a documented ~/ pythonPath", async () => {
+		// A temporary HOME holding a venv-like symlink to the real interpreter.
+		const fakeHome = mkdtempSync(join(tmpdir(), "cyrus-agy-fakehome-"));
+		const realPython = execFileSync(
+			PYTHON,
+			["-c", "import sys; print(sys.executable)"],
+			{
+				encoding: "utf8",
+			},
+		).trim();
+		mkdirSync(join(fakeHome, ".cyrus/antigravity-venv/bin"), {
+			recursive: true,
+		});
+		symlinkSync(
+			realPython,
+			join(fakeHome, ".cyrus/antigravity-venv/bin/python"),
+		);
+		const originalHome = process.env.HOME;
+		process.env.HOME = fakeHome;
+		try {
+			const { runner, messages } = makeRunner("normal", {
+				pythonPath: "~/.cyrus/antigravity-venv/bin/python",
+			});
+			await runner.start("hello");
+			expect(messages.at(-1)).toMatchObject({
+				type: "result",
+				subtype: "success",
+				result: "echo: hello",
+			});
+		} finally {
+			process.env.HOME = originalHome;
+			rmSync(fakeHome, { recursive: true, force: true });
+		}
+	});
+});

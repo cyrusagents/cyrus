@@ -84,7 +84,7 @@ Cyrus never reads Antigravity consumer logins, and it never shims `PATH`. It als
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `pythonPath` | `python3` (or `CYRUS_ANTIGRAVITY_PYTHON`) | Interpreter that has `google-antigravity` installed |
+| `pythonPath` | `python3` (or `CYRUS_ANTIGRAVITY_PYTHON`) | Interpreter that has `google-antigravity` installed. Use an absolute path or a `~/`-prefixed path (Cyrus expands `~/` to your home directory). A bare name such as `python3` is looked up on `PATH`. |
 | `provider` | inferred | `gemini-api`, `vertex`, or `openai-compatible`. Inferred as `openai-compatible` when `baseUrl` is set, `vertex` when `GOOGLE_GENAI_USE_VERTEXAI` is set, otherwise `gemini-api`. |
 | `baseUrl` | — | OpenAI-compatible endpoint for local models |
 | `vertexProject` / `vertexLocation` | `GOOGLE_CLOUD_PROJECT` / `GOOGLE_CLOUD_LOCATION` / `us-central1` | Vertex AI target |

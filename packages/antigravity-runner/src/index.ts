@@ -7,6 +7,7 @@ export {
 	AntigravityRunner,
 	defaultBridgeScriptPath,
 	resolveAntigravityProvider,
+	resolvePythonInterpreter,
 } from "./AntigravityRunner.js";
 export { AntigravityMessageFormatter } from "./formatter.js";
 export { type BridgeMcpServer, translateMcpServers } from "./mcp.js";

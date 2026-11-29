@@ -4,7 +4,12 @@ import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import type { IAgentRunner, IMessageFormatter, SDKMessage } from "cyrus-core";
+import {
+	type IAgentRunner,
+	type IMessageFormatter,
+	resolvePath,
+	type SDKMessage,
+} from "cyrus-core";
 import { AntigravityEventMapper } from "./AntigravityEventMapper.js";
 import { AntigravityMessageFormatter } from "./formatter.js";
 import { translateMcpServers } from "./mcp.js";
@@ -43,6 +48,23 @@ export function defaultBridgeScriptPath(): string {
 
 function isTruthyEnv(value: string | undefined): boolean {
 	return Boolean(value && /^(1|true|yes)$/i.test(value.trim()));
+}
+
+/**
+ * Resolve the Python interpreter to spawn. Node's `spawn` does not expand `~`,
+ * so a leading `~/` (as written in config.json) is expanded with the repo's
+ * `resolvePath` home convention. Bare command names (the `python3` default)
+ * and other paths are passed through untouched so `PATH` lookup still works.
+ */
+export function resolvePythonInterpreter(
+	pythonPath: string | undefined,
+	env: NodeJS.ProcessEnv = process.env,
+): string {
+	const raw =
+		pythonPath?.trim() || env.CYRUS_ANTIGRAVITY_PYTHON?.trim() || "python3";
+	return raw === "~" || raw.startsWith("~/")
+		? resolvePath(raw === "~" ? "~/" : raw)
+		: raw;
 }
 
 /** Resolve the provider: explicit config > baseUrl > Vertex env > Gemini API. */
@@ -295,10 +317,7 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 		startConfig: BridgeStartConfig,
 		prompt?: string | null,
 	): Promise<string | undefined> {
-		const python =
-			this.config.pythonPath ||
-			process.env.CYRUS_ANTIGRAVITY_PYTHON ||
-			"python3";
+		const python = resolvePythonInterpreter(this.config.pythonPath);
 		const script = this.config.bridgeScriptPath || defaultBridgeScriptPath();
 		const workingDirectory = this.config.workingDirectory || process.cwd();
 
