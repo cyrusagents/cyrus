@@ -202,6 +202,20 @@ export interface IssueRunnerConfigInput {
 	githubToken?: string;
 }
 
+/**
+ * Runners with provider-native automatic tool review that honor
+ * `toolApprovalMode: "auto"`: Claude (`permissionMode: "auto"`), Codex
+ * (`approvalsReviewer: "auto_review"`) and Antigravity (`policy.auto()`).
+ * Every other runner keeps the allowlist.
+ */
+export function runnerSupportsAutoApproval(runnerType: RunnerType): boolean {
+	return (
+		runnerType === "claude" ||
+		runnerType === "codex" ||
+		runnerType === "antigravity"
+	);
+}
+
 export function resolveIssueMcpConfigPath(
 	repository: RepositoryConfig,
 	platformMcpConfigOverrides: readonly string[] | undefined,
@@ -498,10 +512,11 @@ export class RunnerConfigBuilder {
 			mcpConfig,
 			strictMcpConfig: input.strictMcpConfig ?? true,
 			// Provider-native automatic tool review (Claude permissionMode
-			// "auto", Codex approvalsReviewer "auto_review"). Only runners with
-			// native review receive it; the rest keep allowlists.
+			// "auto", Codex approvalsReviewer "auto_review", Antigravity
+			// policy.auto()). Only runners with native review receive it; the
+			// rest keep allowlists.
 			...(input.toolApprovalMode === "auto" &&
-				(runnerType === "claude" || runnerType === "codex") && {
+				runnerSupportsAutoApproval(runnerType) && {
 					toolApprovalMode: "auto" as const,
 				}),
 			appendSystemPrompt: appendCloudRuntimeAddendum(

@@ -196,6 +196,7 @@ import { capRunnerStarts, SessionSemaphore } from "./RunnerConcurrency.js";
 import {
 	RunnerConfigBuilder,
 	resolveIssueMcpConfigPath,
+	runnerSupportsAutoApproval,
 } from "./RunnerConfigBuilder.js";
 import { RunnerSelectionService } from "./RunnerSelectionService.js";
 import { SharedApplicationServer } from "./SharedApplicationServer.js";
@@ -1276,7 +1277,7 @@ export class EdgeWorker extends EventEmitter {
 					...config,
 					// Read the current mode for new and resumed chat runners.
 					...(this.config.toolApprovalMode === "auto" &&
-						(runnerType === "claude" || runnerType === "codex") && {
+						runnerSupportsAutoApproval(runnerType) && {
 							toolApprovalMode: "auto" as const,
 						}),
 					model: this.getDefaultModelForRunner(runnerType),

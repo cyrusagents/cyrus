@@ -166,6 +166,68 @@ describe("AntigravityRunner", () => {
 		expect(log[2]).toEqual({ type: "end", force: false });
 	});
 
+	it("propagates toolApprovalMode auto to the bridge without allow rules for assessed tools", async () => {
+		const { runner, messages } = makeRunner("normal", {
+			toolApprovalMode: "auto",
+			provider: "gemini-api",
+			baseUrl: undefined,
+			allowedTools: ["Read", "Bash(git:*)", "WebFetch", "mcp__linear"],
+		});
+		await runner.start("hello");
+		const config = readBridgeLog()[0]!.config;
+		expect(config.approvalMode).toBe("auto");
+		expect(config.autoAssessment).toBe(true);
+		expect(JSON.stringify(messages)).not.toContain(
+			"Automatic tool approval is unavailable",
+		);
+		expect(config.enabledTools).toEqual([
+			"view_file",
+			"run_command",
+			"read_url_content",
+		]);
+		expect(config.rules.map((r: any) => `${r.decision}:${r.tool}`)).toEqual([
+			"deny:run_command",
+			"allow:view_file",
+			"allow:linear/*",
+		]);
+	});
+
+	it("fails closed for assessed tools when the provider has no safety evaluator", async () => {
+		// openai-compatible (local) endpoint: the SDK cannot resolve its
+		// auto-policy safety model, so Cyrus does not trust the assessment.
+		const { runner, messages } = makeRunner("normal", {
+			toolApprovalMode: "auto",
+			allowedTools: ["Read", "Bash", "WebFetch", "mcp__linear"],
+		});
+		await runner.start("hello");
+		const config = readBridgeLog()[0]!.config;
+		expect(config.approvalMode).toBe("auto");
+		expect(config.autoAssessment).toBe(false);
+		expect(config.rules.map((r: any) => `${r.decision}:${r.tool}`)).toEqual([
+			"deny:run_command", // explicit Bash(rm:*) deny stays in force
+			"allow:view_file",
+			"allow:linear/*",
+			"deny:run_command",
+			"deny:read_url_content",
+		]);
+		const notice = messages.find(
+			(m: any) =>
+				m.type === "assistant" &&
+				m.message.content[0].text?.includes(
+					"Automatic tool approval is unavailable",
+				),
+		);
+		expect(notice).toBeDefined();
+	});
+
+	it("defaults the bridge to allowlist approval", async () => {
+		const { runner } = makeRunner("normal");
+		await runner.start("hello");
+		const config = readBridgeLog()[0]!.config;
+		expect(config.approvalMode).toBe("allowlist");
+		expect(config.autoAssessment).toBe(false);
+	});
+
 	it("runs streamed follow-ups as further turns of the same conversation", async () => {
 		const { runner, messages } = makeRunner("normal");
 		const done = runner.startStreaming("first");

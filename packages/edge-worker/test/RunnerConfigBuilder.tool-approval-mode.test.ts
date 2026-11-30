@@ -62,6 +62,7 @@ describe("RunnerConfigBuilder toolApprovalMode", () => {
 	it.each([
 		"claude",
 		"codex",
+		"antigravity",
 	] as const)("passes auto to %s while keeping tool lists for scope and denials", (runner) => {
 		const config = build(runner, "auto");
 		expect(config.toolApprovalMode).toBe("auto");
@@ -82,6 +83,8 @@ describe("RunnerConfigBuilder toolApprovalMode", () => {
 	it("omits the field by default and for allowlist", () => {
 		expect(build("claude").toolApprovalMode).toBeUndefined();
 		expect(build("codex", "allowlist").toolApprovalMode).toBeUndefined();
+		expect(build("antigravity").toolApprovalMode).toBeUndefined();
+		expect(build("antigravity", "allowlist").toolApprovalMode).toBeUndefined();
 	});
 
 	it("does not apply auto to chat sessions", () => {

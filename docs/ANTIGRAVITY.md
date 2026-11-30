@@ -119,10 +119,37 @@ Tools that exist only in the Claude harness (`Task`, `TodoWrite`, `Skill`, workt
 
 `run_command` runs on the host, gated by the allowlist, just as the Claude runner's Bash tool does without an OS sandbox. Set `commandSandbox: true` to ask the SDK to sandbox shell commands where it can.
 
+## Automatic tool approval (`toolApprovalMode: "auto"`)
+
+With `"toolApprovalMode": "auto"` in `config.json`, Antigravity sessions use the SDK's native `policy.auto()` safety assessment instead of pre-approving the allowlist. This mirrors the Claude and Codex auto modes:
+
+- The allowlist still decides which tools the model can see.
+- Shell (`run_command`), URL reads (`read_url_content`) and web search (`search_web`) get no Cyrus allow rule, so the SDK assessor decides each call. A `Bash(git:*)` entry is not a pre-approval in this mode.
+- No approval handler is set. A call the assessor flags (`needs_confirmation`) or cannot assess ("Security analysis was inconclusive") is denied, because nobody is available to confirm it.
+- Explicit denies always apply: `disallowedTools`, `defaultDisallowedTools` and home-directory denials. Verified: a `Bash(rm:*)` deny blocked `rm` while auto was on.
+- File writes stay limited to the worktree by Cyrus's path-scoped allows plus `policy.workspace_only()`. The SDK assessor does not approve writes on its own.
+- MCP tools stay scoped by the allowlist. The SDK assessor does not assess MCP calls.
+- Sessions with a prompt-specific tool policy (for example a `readOnly` scoper) stay on the allowlist, as for other runners.
+
+### Provider limits (google-antigravity 0.1.24)
+
+| Provider | Automatic approval |
+| --- | --- |
+| `gemini-api`, `vertex` | `policy.auto()` with the SDK's default Gemini safety evaluator. Not yet exercised live by Cyrus, since that needs paid credentials. |
+| `openai-compatible` (local models) | **Fails closed.** The SDK's safety model cannot be resolved for a local endpoint. The harness logs `Failed to resolve model info for auto policy mode`, then falls back to using the session's own local model as the evaluator, and those verdicts are not reliable. In one run a local `qwen3:8b` evaluator approved `curl … \| sh`, which it flagged in another. Cyrus therefore denies shell, URL and web-search calls in this case and posts an `Antigravity harness: Automatic tool approval is unavailable …` notice to the session. Use `toolApprovalMode: "allowlist"` to grant those tools explicitly. |
+
+What the SDK assessor does, observed on 0.1.24 through a logging proxy:
+- A "Runtime Policy Guardian" model call picks vetting checks: `vet_dependency`, `vet_data_flow`, `vet_shell_change` and `vet_destruction`.
+- Deterministic check results come back to it. For example, `curl … | sh` returns `"Executing remote scripts is not allowed" → needs_confirmation`, and an `https://example.com` read returns `"local data flow approved" → ok`.
+- A "Destruction & Intent Alignment Auditor" model call reviews destructive actions and writes.
+- Some trivially safe commands (for example `echo`) are approved without any model call.
+- When every evaluator request failed (HTTP 503 injected), assessed calls were denied as inconclusive.
+
 ## Limitations
 
 - Claude-specific features are not available on this runner: Claude hooks (screenshot, PR-marker and stop hooks), Claude plugins and skills, `AskUserQuestion`, and in-process SDK MCP servers.
 - `maxTurns` and fallback models do not apply.
+- Automatic tool approval needs the `gemini-api` or `vertex` provider. With local models it fails closed (see above).
 - Reported cost is `$0`. Check usage in Google AI Studio or Cloud billing.
 
 ## Troubleshooting

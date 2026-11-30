@@ -276,8 +276,26 @@ def build_predicate(rule: dict[str, Any], ag_types):
   return None
 
 
-def build_policies(rules: list[dict[str, Any]], ag_types, ag_policy):
+def build_policies(
+    rules: list[dict[str, Any]],
+    ag_types,
+    ag_policy,
+    approval_mode: str = "allowlist",
+    workspaces: list[str] | None = None,
+):
+  """Materialise Cyrus rules as SDK policies (deny-by-default).
+
+  In ``auto`` approval mode the SDK's native ``policy.auto()`` assessor is
+  added. SDK evaluation order (google-antigravity 0.1.24): specific tool rules
+  (Cyrus denies, path-scoped file allows, MCP allows) first, then the auto
+  assessor for execution/network tools, then the ``deny_all`` wildcard for
+  anything unassessed. No ask_user handler is set, so a call the assessor
+  flags -- or cannot assess -- is denied: there is no one to confirm it.
+  """
   policies = [ag_policy.deny_all()]
+  if approval_mode == "auto":
+    policies.append(ag_policy.auto(name="cyrus-auto"))
+    policies.extend(ag_policy.workspace_only(workspaces or []))
   for rule in rules:
     predicate = build_predicate(rule, ag_types)
     name = rule.get("name") or f"cyrus:{rule['decision']}:{rule['tool']}"
@@ -383,7 +401,13 @@ def build_agent_config(cfg: dict[str, Any], ag, ag_hooks, ag_types, ag_policy, p
       "conversation_id": cfg["conversationId"],
       "session_continuation_mode": continuation,
       "capabilities": capabilities,
-      "policies": build_policies(cfg.get("rules") or [], ag_types, ag_policy),
+      "policies": build_policies(
+          cfg.get("rules") or [],
+          ag_types,
+          ag_policy,
+          approval_mode="auto" if cfg.get("autoAssessment") else "allowlist",
+          workspaces=cfg["workspaces"],
+      ),
       "hooks": [post_hook],
       "mcp_servers": mcp_servers,
   }
@@ -796,6 +820,8 @@ class Session:
           "provider": cfg.get("provider") or "gemini-api",
           "model": cfg.get("model"),
           "enabledTools": cfg.get("enabledTools") or [],
+          "approvalMode": cfg.get("approvalMode") or "allowlist",
+          "autoAssessment": bool(cfg.get("autoAssessment")),
           "mcpServers": [s["name"] for s in cfg.get("mcpServers") or []],
           "sandbox": (
               {"available": sandbox.available, "reason": sandbox.unavailable_reason}

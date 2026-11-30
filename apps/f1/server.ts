@@ -179,6 +179,10 @@ function createEdgeWorkerConfig(): EdgeWorkerConfig {
 		// Antigravity harness validation, e.g. against a local Ollama model:
 		// ANTIGRAVITY_PYTHON=<venv>/bin/python ANTIGRAVITY_BASE_URL=http://127.0.0.1:11434/v1
 		// ANTIGRAVITY_MODEL=qwen3:8b, then label an issue `antigravity`.
+		// Env-gated automatic tool approval (default unchanged: allowlist).
+		...(process.env.CYRUS_TOOL_APPROVAL_MODE === "auto" && {
+			toolApprovalMode: "auto" as const,
+		}),
 		...(process.env.ANTIGRAVITY_MODEL && {
 			antigravityDefaultModel: process.env.ANTIGRAVITY_MODEL,
 		}),

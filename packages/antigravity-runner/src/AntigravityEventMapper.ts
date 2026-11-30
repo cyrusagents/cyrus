@@ -7,6 +7,7 @@ import type {
 	SDKResultMessage,
 	SDKUserMessage,
 } from "cyrus-core";
+import { AUTO_UNAVAILABLE_REASON } from "./toolPolicy.js";
 import type { BridgeEvent, BridgeUsage } from "./types.js";
 
 export const DEFAULT_ANTIGRAVITY_MODEL_LABEL = "antigravity";
@@ -272,6 +273,12 @@ export class AntigravityEventMapper {
 				this.mcpServers = event.mcpServers;
 				if (event.model) this.model = event.model;
 				this.emitInit();
+				if (event.approvalMode === "auto" && event.autoAssessment === false) {
+					this.emitText(
+						`Antigravity harness: ${AUTO_UNAVAILABLE_REASON}`,
+						false,
+					);
+				}
 				this.turnStartedAtMs = Date.now();
 				break;
 			case "tool_call": {

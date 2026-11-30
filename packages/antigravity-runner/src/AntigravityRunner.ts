@@ -13,7 +13,10 @@ import {
 import { AntigravityEventMapper } from "./AntigravityEventMapper.js";
 import { AntigravityMessageFormatter } from "./formatter.js";
 import { translateMcpServers } from "./mcp.js";
-import { buildAntigravityToolPolicy } from "./toolPolicy.js";
+import {
+	AUTO_UNAVAILABLE_REASON,
+	buildAntigravityToolPolicy,
+} from "./toolPolicy.js";
 import type {
 	AntigravityProvider,
 	AntigravityRunnerConfig,
@@ -211,13 +214,27 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 	/** Build the bridge `start` config (exposed for tests). */
 	buildStartConfig(conversationId: string): BridgeStartConfig {
 		const workingDirectory = this.config.workingDirectory || process.cwd();
+		const provider = resolveAntigravityProvider(this.config);
 		const policy = buildAntigravityToolPolicy({
 			allowedTools: this.config.allowedTools,
 			disallowedTools: this.config.disallowedTools,
 			workingDirectory,
 			additionalDirectories: this.config.additionalDirectories,
 			allowedDirectories: this.config.allowedDirectories,
+			approvalMode:
+				this.config.toolApprovalMode === "auto" ? "auto" : "allowlist",
+			// Verified on google-antigravity 0.1.24: with an OpenAI-compatible
+			// endpoint the auto-policy safety model cannot be resolved and the
+			// harness falls back to the session's own (local) model, whose
+			// verdicts are not trustworthy. Gemini API / Vertex use the SDK's
+			// default Gemini safety evaluator.
+			autoEvaluatorAvailable: provider !== "openai-compatible",
 		});
+		if (policy.approvalMode === "auto" && !policy.autoAssessment) {
+			this.config.logger?.warn(
+				`[AntigravityRunner] ${AUTO_UNAVAILABLE_REASON}`,
+			);
+		}
 		if (policy.unmapped.length > 0) {
 			this.config.logger?.debug(
 				`[AntigravityRunner] Tool entries without an Antigravity equivalent (not granted): ${policy.unmapped.join(", ")}`,
@@ -234,7 +251,7 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 		}
 		const stateRoot = join(this.config.cyrusHome, "antigravity");
 		return {
-			provider: resolveAntigravityProvider(this.config),
+			provider,
 			model: this.config.model,
 			baseUrl: this.config.baseUrl,
 			vertexProject: this.config.vertexProject,
@@ -247,6 +264,8 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 			systemInstructions: this.config.appendSystemPrompt,
 			enabledTools: policy.enabledTools,
 			rules: policy.rules,
+			approvalMode: policy.approvalMode,
+			autoAssessment: policy.autoAssessment,
 			mcpServers: mcp.servers,
 			lightweight: this.config.lightweight,
 			commandSandbox: this.config.commandSandbox,

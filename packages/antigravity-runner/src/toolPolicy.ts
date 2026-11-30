@@ -45,6 +45,8 @@ export interface AntigravityPolicyRule {
 	/** Match only when the URL host is (a subdomain of) one of these. */
 	urlDomains?: string[];
 	name?: string;
+	/** Deny message returned to the model. */
+	reason?: string;
 }
 
 export interface ToolPolicyInput {
@@ -55,11 +57,46 @@ export interface ToolPolicyInput {
 	additionalDirectories?: string[];
 	/** Extra read-only roots (attachments, repository paths, memory). */
 	allowedDirectories?: string[];
+	/**
+	 * Cyrus `toolApprovalMode`. In `auto`, the SDK's native `policy.auto()`
+	 * assessor decides execution/network tools instead of allow rules.
+	 */
+	approvalMode?: AntigravityApprovalMode;
+	/**
+	 * Whether the SDK safety evaluator can actually assess calls for this
+	 * provider (default true). When false in auto mode, assessed tools fail
+	 * closed with explicit deny rules instead of trusting the assessor.
+	 */
+	autoEvaluatorAvailable?: boolean;
 }
+
+/** Reason attached to assessed tools when automatic review is unavailable. */
+export const AUTO_UNAVAILABLE_REASON =
+	"Automatic tool approval is unavailable for this Antigravity provider: the SDK safety evaluator needs a Gemini model (provider gemini-api or vertex). Shell, URL and web-search calls are denied. Use toolApprovalMode allowlist to grant them explicitly.";
+
+export type AntigravityApprovalMode = "allowlist" | "auto";
+
+/**
+ * Builtin tools the SDK's auto policy mode assesses (execution / network
+ * risk). In auto mode Cyrus emits no allow rules for them: a specific allow
+ * is evaluated before `policy.auto()` and would bypass the assessment.
+ * Verified against google-antigravity 0.1.24: file tools and MCP tools are
+ * not assessed (they fall through to the deny-all wildcard), so their
+ * path-scoped / server-scoped allows stay in place.
+ */
+export const AUTO_ASSESSED_TOOLS: ReadonlySet<string> = new Set([
+	"run_command",
+	"read_url_content",
+	"search_web",
+]);
 
 export interface AntigravityToolPolicy {
 	enabledTools: AntigravityBuiltinTool[];
 	rules: AntigravityPolicyRule[];
+	/** Requested approval mode. */
+	approvalMode: AntigravityApprovalMode;
+	/** True when the bridge should enable the SDK's `policy.auto()` assessor. */
+	autoAssessment: boolean;
 	/** Read roots, used as the harness `workspaces` list. */
 	workspaces: string[];
 	/** Entries that have no Antigravity equivalent (reported, not enforced). */
@@ -392,9 +429,35 @@ export function buildAntigravityToolPolicy(
 		});
 	}
 
+	const approvalMode = input.approvalMode ?? "allowlist";
+	const autoAssessment =
+		approvalMode === "auto" && (input.autoEvaluatorAvailable ?? true);
+	let finalRules = rules;
+	if (approvalMode === "auto") {
+		// Deny rules always stay in force; the assessed tools get no allow rule
+		// so the SDK assessor (not the allowlist) approves them.
+		finalRules = rules.filter(
+			(rule) => rule.decision === "deny" || !AUTO_ASSESSED_TOOLS.has(rule.tool),
+		);
+		if (!autoAssessment) {
+			// No trustworthy evaluator: fail closed for everything it would decide.
+			for (const tool of enabled) {
+				if (AUTO_ASSESSED_TOOLS.has(tool)) {
+					finalRules.push({
+						tool,
+						decision: "deny",
+						name: `cyrus-auto-unavailable:${tool}`,
+						reason: AUTO_UNAVAILABLE_REASON,
+					});
+				}
+			}
+		}
+	}
 	return {
 		enabledTools: Array.from(enabled),
-		rules,
+		rules: finalRules,
+		approvalMode,
+		autoAssessment,
 		workspaces: readRoots,
 		unmapped,
 	};

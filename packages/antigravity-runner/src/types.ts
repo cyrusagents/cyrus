@@ -5,6 +5,7 @@ import type {
 } from "cyrus-core";
 import type { BridgeMcpServer } from "./mcp.js";
 import type {
+	AntigravityApprovalMode,
 	AntigravityBuiltinTool,
 	AntigravityPolicyRule,
 } from "./toolPolicy.js";
@@ -80,6 +81,10 @@ export interface BridgeStartConfig {
 	lightweight?: boolean;
 	commandSandbox?: boolean;
 	commandTimeoutSeconds?: number;
+	/** Requested Cyrus approval mode. */
+	approvalMode: AntigravityApprovalMode;
+	/** Enable the SDK's native `policy.auto()` assessor. */
+	autoAssessment: boolean;
 }
 
 export interface BridgeUsage {
@@ -100,6 +105,8 @@ export type BridgeEvent =
 			model?: string | null;
 			enabledTools: string[];
 			mcpServers: string[];
+			approvalMode?: string;
+			autoAssessment?: boolean;
 			sandbox?: { available: boolean; reason?: string | null } | null;
 	  }
 	| {

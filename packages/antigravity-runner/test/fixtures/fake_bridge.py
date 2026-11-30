@@ -61,6 +61,8 @@ emit({
     "model": config.get("model"),
     "enabledTools": config["enabledTools"],
     "mcpServers": [s["name"] for s in config["mcpServers"]],
+    "approvalMode": config.get("approvalMode"),
+    "autoAssessment": config.get("autoAssessment"),
     "sandbox": None,
 })
 

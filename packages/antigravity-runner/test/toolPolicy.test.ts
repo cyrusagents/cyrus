@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { LINEAR_DEFAULT_ALLOWED_TOOLS } from "cyrus-core";
 import { describe, expect, it } from "vitest";
 import {
+	AUTO_ASSESSED_TOOLS,
+	AUTO_UNAVAILABLE_REASON,
 	buildAntigravityToolPolicy,
 	mcpEntryToTarget,
 	parseCommandSpecifier,
@@ -141,6 +143,110 @@ describe("buildAntigravityToolPolicy", () => {
 	});
 });
 
+describe("buildAntigravityToolPolicy in auto approval mode", () => {
+	const input = {
+		allowedTools: [
+			"Read",
+			"Edit",
+			"Bash",
+			"Bash(git:*)",
+			"WebFetch",
+			"WebSearch",
+			"mcp__linear",
+		],
+		disallowedTools: ["Bash(rm:*)", "Read(//home/cyrus/.ssh/**)"],
+		workingDirectory: CWD,
+	};
+
+	it("leaves execution/network tools to the SDK assessor and keeps denies, containment and MCP scope", () => {
+		const policy = buildAntigravityToolPolicy({
+			...input,
+			approvalMode: "auto",
+		});
+		expect(policy.approvalMode).toBe("auto");
+		expect(policy.autoAssessment).toBe(true);
+		// Same tools stay visible to the model.
+		expect(policy.enabledTools.sort()).toEqual(
+			[
+				"create_file",
+				"edit_file",
+				"read_url_content",
+				"run_command",
+				"search_web",
+				"view_file",
+			].sort(),
+		);
+		// No allow rule can preempt policy.auto() for assessed tools...
+		expect(
+			policy.rules.filter(
+				(r) => r.decision === "allow" && AUTO_ASSESSED_TOOLS.has(r.tool),
+			),
+		).toEqual([]);
+		// ...but explicit denies stay in force,
+		expect(policy.rules).toContainEqual({
+			tool: "run_command",
+			decision: "deny",
+			commandPatterns: [{ kind: "prefix_word", value: "rm" }],
+			name: "cyrus-deny:Bash(rm:*)",
+		});
+		expect(policy.rules).toContainEqual({
+			tool: "view_file",
+			decision: "deny",
+			pathPrefixes: ["/home/cyrus/.ssh"],
+			name: "cyrus-deny:Read(//home/cyrus/.ssh/**)",
+		});
+		// file tools (not assessed by auto) stay path-contained,
+		expect(policy.rules).toContainEqual({
+			tool: "edit_file",
+			decision: "allow",
+			pathPrefixes: ["/work/repo"],
+			name: "cyrus-allow:edit_file",
+		});
+		// and MCP tools (not assessed by auto) stay scoped by the allowlist.
+		expect(policy.rules).toContainEqual({
+			tool: "linear/*",
+			decision: "allow",
+			name: "cyrus-allow:linear/*",
+		});
+	});
+
+	it("fails closed for assessed tools when no safety evaluator is available", () => {
+		const policy = buildAntigravityToolPolicy({
+			...input,
+			approvalMode: "auto",
+			autoEvaluatorAvailable: false,
+		});
+		expect(policy.autoAssessment).toBe(false);
+		for (const tool of ["run_command", "read_url_content", "search_web"]) {
+			expect(policy.rules).toContainEqual({
+				tool,
+				decision: "deny",
+				name: `cyrus-auto-unavailable:${tool}`,
+				reason: AUTO_UNAVAILABLE_REASON,
+			});
+		}
+		// Non-assessed tools keep their scoped allows.
+		expect(
+			policy.rules.some(
+				(r) => r.decision === "allow" && r.tool === "edit_file",
+			),
+		).toBe(true);
+	});
+
+	it("keeps the allowlist behaviour unchanged by default", () => {
+		const policy = buildAntigravityToolPolicy(input);
+		expect(policy.approvalMode).toBe("allowlist");
+		expect(policy).toEqual(
+			buildAntigravityToolPolicy({ ...input, approvalMode: "allowlist" }),
+		);
+		expect(policy.rules).toContainEqual({
+			tool: "run_command",
+			decision: "allow",
+			name: "cyrus-allow:run_command",
+		});
+	});
+});
+
 describe("selector parsing", () => {
 	it("parses MCP allow entries", () => {
 		expect(mcpEntryToTarget("mcp__linear")).toBe("linear/*");
@@ -267,6 +373,48 @@ b.emit({"results": out})
 				[rule, {}],
 			]),
 		).toEqual([true, true, false, false, true, false]);
+	});
+
+	it("adds policy.auto() and workspace containment only in auto mode, after deny_all", () => {
+		const script = `
+import json, sys, types
+sys.path.insert(0, ${JSON.stringify(BRIDGE_DIR)})
+import cyrus_antigravity_bridge as b
+calls = []
+class P:
+  def deny_all(): calls.append("deny_all"); return "deny_all"
+  def auto(name="auto", handler=None, model=None):
+    calls.append({"auto": name, "handler": handler}); return "auto"
+  def workspace_only(ws): calls.append({"workspace_only": ws}); return ["ws_only"]
+  def allow(tool, when=None, name=""): calls.append({"allow": tool}); return "allow"
+  def deny(tool, when=None, name="", reason=""): calls.append({"deny": tool}); return "deny"
+class T:
+  class ToolCall: pass
+rules = [{"tool": "run_command", "decision": "deny", "commandPatterns": [{"kind": "prefix_word", "value": "rm"}]},
+         {"tool": "edit_file", "decision": "allow", "pathPrefixes": ["/w"]}]
+out = {}
+for mode in ("allowlist", "auto"):
+  calls.clear()
+  b.build_policies(rules, T, P, approval_mode=mode, workspaces=["/w"])
+  out[mode] = list(calls)
+b.emit(out)
+`;
+		const proc = spawnSync(PYTHON, ["-I", "-c", script], { encoding: "utf8" });
+		expect(proc.status, proc.stderr).toBe(0);
+		const out = JSON.parse(proc.stdout.trim());
+		expect(out.allowlist).toEqual([
+			"deny_all",
+			{ deny: "run_command" },
+			{ allow: "edit_file" },
+		]);
+		// No ask_user handler: a flagged (or unassessable) call is denied.
+		expect(out.auto).toEqual([
+			"deny_all",
+			{ auto: "cyrus-auto", handler: null },
+			{ workspace_only: ["/w"] },
+			{ deny: "run_command" },
+			{ allow: "edit_file" },
+		]);
 	});
 
 	it("matches URL domains and their subdomains only", () => {

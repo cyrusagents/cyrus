@@ -630,7 +630,7 @@ runners; removing the `antigravity` block restores its defaults.
 
 ### `toolApprovalMode`
 
-Controls how tool calls are approved in Claude and Codex issue sessions (Linear,
+Controls how tool calls are approved in Claude, Codex, and Antigravity issue sessions (Linear,
 GitHub, GitLab) and chat sessions (Slack, Zulip). Accepted values:
 
 - `allowlist` (default when omitted): existing behavior. The resolved allowed-tool
@@ -649,6 +649,12 @@ GitHub, GitLab) and chat sessions (Slack, Zulip). Accepted values:
     elicitation, or user-input request that still reaches it for an auto thread.
     It never accepts one automatically. If the Codex version does not confirm
     `auto_review`, a warning is logged and those requests are still denied.
+  - **Antigravity** uses the SDK's native `policy.auto()` safety assessment for shell,
+    URL, and web-search calls. The ordinary allowlist does not pre-approve them, and
+    flagged or unassessable calls are denied. File writes stay limited to the worktree
+    and MCP tools stay scoped by the allowlist. This needs the `gemini-api` or `vertex`
+    provider. With a local `openai-compatible` model the SDK has no safety evaluator,
+    so those calls are denied and a notice is posted. See [ANTIGRAVITY.md](./ANTIGRAVITY.md#automatic-tool-approval-toolapprovalmode-auto).
 
 ```json
 {
