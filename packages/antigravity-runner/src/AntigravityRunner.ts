@@ -113,6 +113,8 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 	private stderrTail = "";
 	private killTimers: NodeJS.Timeout[] = [];
 	private sessionCanClose = false;
+	/** System prompt still to deliver in the first prompt (agy without append support). */
+	private pendingSystemPrompt: string | undefined;
 
 	constructor(config: AntigravityRunnerConfig) {
 		super();
@@ -229,6 +231,7 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 		this.queue = new TurnQueue();
 		this.dispatcher = null;
 		this.pendingAgentRequests = 0;
+		this.pendingSystemPrompt = undefined;
 		this.undelivered = [];
 		this.wasStopped = false;
 		this.stderrTail = "";
@@ -432,7 +435,24 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 				}
 				this.acpSessionId = sessionId;
 			} else {
-				session = await connection.request("session/new", base);
+				// agy >= 1.5 advertises `_meta.antigravity.systemPrompt.append`:
+				// Cyrus's instructions are appended to agy's own system prompt.
+				// Otherwise they lead the first prompt so they are never dropped.
+				const systemPrompt = this.config.appendSystemPrompt?.trim();
+				const appendsSystemPrompt =
+					caps._meta?.antigravity?.systemPrompt?.append === true;
+				session = await connection.request("session/new", {
+					...base,
+					...(systemPrompt && appendsSystemPrompt
+						? {
+								_meta: {
+									antigravity: { systemPrompt: { append: systemPrompt } },
+								},
+							}
+						: {}),
+				});
+				if (systemPrompt && !appendsSystemPrompt)
+					this.pendingSystemPrompt = systemPrompt;
 				if (typeof session?.sessionId !== "string") {
 					throw new FatalError(
 						"acp_unsupported",
@@ -516,11 +536,22 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 			queue: this.queue,
 			mode: this.deliveryMode,
 			sendPrompt: async (item, deliveredAs) => {
+				const instructions = this.pendingSystemPrompt;
+				this.pendingSystemPrompt = undefined;
+				const prompt = instructions
+					? [
+							{
+								type: "text",
+								text: `<system_instructions>\n${instructions}\n</system_instructions>`,
+							},
+							{ type: "text", text: item.text },
+						]
+					: [{ type: "text", text: item.text }];
 				const response = await connection.request<{ stopReason?: string }>(
 					"session/prompt",
 					{
 						sessionId,
-						prompt: [{ type: "text", text: item.text }],
+						prompt,
 						_meta: { cyrus: { inputSeq: item.seq, delivery: deliveredAs } },
 					},
 				);

@@ -72,6 +72,8 @@ In both modes:
 
 Streamed *output* (agy's message chunks) is rendered live either way. That says nothing about input: streamed output does not mean streamed input.
 
+**System prompt.** When agy advertises `_meta.antigravity.systemPrompt.append` (1.5.21 does), Cyrus's session instructions are sent with `session/new` as `_meta.antigravity.systemPrompt.append`. Otherwise they lead the first prompt of a new session.
+
 ## Sessions
 
 - **Continuity:** the agy ACP session ID is stored as the Cyrus session's Antigravity session ID. A comment on a finished session resumes it with `session/resume` (or `session/load`).
@@ -113,7 +115,12 @@ The PR keeps three tiers of evidence apart:
   - refusal-and-retry and the never-replay rule for ambiguous errors;
   - version and config fallback;
   - attribution, cancel, stop, resume and the permission/fs boundaries.
-- **Real CLI handshake:** `test/agy-acp.live.test.ts` tier 1 (`initialize` and `session/new`) needs no login.
+- **Real CLI handshake (verified on agy 1.5.21):** `test/agy-acp.live.test.ts` tier 1 needs no login.
+  - `initialize` returned protocol version 1 and `agentInfo` `{ name: "Antigravity ACP Server", version: "1.5.21" }`, so Cyrus selects steering.
+  - Capabilities: `loadSession`; `sessionCapabilities` `resume`, `close`, `load`, `list` and `additionalDirectories`; `promptCapabilities` `image` and `embeddedContext`; `_meta.antigravity.systemPrompt.append: true`.
+  - Auth methods: `oauth-personal`, `oauth-business`, `gemini-api-key`, `agent-platform`.
+  - Without a native login, `session/new` answers `-32000 Authentication required`. agy's log says "You are not logged into Antigravity … Silent sign-in failed".
+  - The Cyrus runner then posts the sign-in hint and ends cleanly, without calling `authenticate`.
 - **Authenticated model run:** tier 2 needs a native agy login. It covers the follow-up through the runner (asserting steer or queue according to the reported version), a raw probe of what agy does with a concurrent `session/prompt`, resume and cancel.
 
 ## Troubleshooting

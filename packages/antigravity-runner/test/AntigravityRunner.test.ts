@@ -375,6 +375,42 @@ describe("AntigravityRunner over ACP", () => {
 		);
 	});
 
+	it("appends Cyrus's system prompt through agy's session meta when agy supports it", async () => {
+		process.env.FAKE_ACP_SYSPROMPT = "1";
+		try {
+			const { runner } = makeRunner("normal", {
+				appendSystemPrompt: "You are Cyrus.",
+			});
+			await runner.start("hello");
+			expect(received("session/new")[0]!.params._meta).toEqual({
+				antigravity: { systemPrompt: { append: "You are Cyrus." } },
+			});
+			expect(agentLog().find((e) => e.event === "prompt_received")!.text).toBe(
+				"hello",
+			);
+		} finally {
+			delete process.env.FAKE_ACP_SYSPROMPT;
+		}
+	});
+
+	it("leads the first prompt with the system prompt when agy cannot append it", async () => {
+		const { runner } = makeRunner("normal", {
+			appendSystemPrompt: "You are Cyrus.",
+		});
+		const done = runner.startStreaming("first");
+		await waitFor(() => agentLog().some((e) => e.event === "chunk_sent"));
+		runner.addStreamMessage("second");
+		await done;
+		expect(received("session/new")[0]!.params._meta).toBeUndefined();
+		const texts = agentLog()
+			.filter((e) => e.event === "prompt_received")
+			.map((e) => e.text);
+		expect(texts).toEqual([
+			"<system_instructions>\nYou are Cyrus.\n</system_instructions>first",
+			"second",
+		]);
+	});
+
 	it("selects the configured model through agy's ACP model option", async () => {
 		const { runner } = makeRunner("normal", { model: "gemini-3-flash" });
 		await runner.start("hello");

@@ -324,6 +324,14 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 								? { close: true }
 								: { resume: true, close: true },
 					},
+					...(process.env.FAKE_ACP_SYSPROMPT === "1" && {
+						agentCapabilities: {
+							loadSession: true,
+							mcpCapabilities: { http: true },
+							sessionCapabilities: { resume: true, close: true },
+							_meta: { antigravity: { systemPrompt: { append: true } } },
+						},
+					}),
 					agentInfo: {
 						name: "fake-agy",
 						version: process.env.FAKE_ACP_VERSION || "0.0.0",
