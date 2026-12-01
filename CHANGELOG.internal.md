@@ -4,6 +4,12 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+## [0.2.87-test.1] - 2026-12-01
+
+### Changed
+
+- Prepared the immutable coordinated OIDC test candidate from the reviewed CYPACK-1672 source, including Anthropic Agent SDK 0.3.333, API SDK 1.15.0, deterministic tool inventory, patched transitive dependency resolutions, and exact candidate/consumer provenance gates. ([CYPACK-1672](https://linear.app/cyrusai/issue/CYPACK-1672/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1638](https://github.com/cyrusagents/cyrus/pull/1638))
+
 ## [0.2.86] - 2026-11-25
 
 - Release 0.2.86 (CYPACK-1661); no internal-only changes since 0.2.85.
