@@ -14,7 +14,10 @@ The runner is opt-in. Existing defaults are unchanged: a session uses Antigravit
 
 ## Setup
 
-1. Install the official Antigravity CLI for the user that runs Cyrus ([quickstart](https://antigravity.google/docs/getting-started?tab=cli)). Check that `agy acp --help` works.
+1. Install the official Antigravity CLI for the user that runs Cyrus. **Cyrus does not bundle or install `agy`.**
+   - Google's installer: `curl -fsSL https://antigravity.google/cli/install.sh | bash` puts it in `~/.local/bin/agy` ([quickstart](https://antigravity.google/docs/getting-started?tab=cli)).
+   - Use version 1.5 or later for steering.
+   - Check that `agy --version` and `agy acp --help` work.
 2. Sign in once, natively, as that user: run `agy` interactively, or `agy acp --login` (works over SSH). Credentials stay in the OS keyring, managed by agy.
 3. Optionally configure `~/.cyrus/config.json`:
 

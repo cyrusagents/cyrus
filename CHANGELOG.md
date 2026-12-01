@@ -6,7 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Opt-in Google Antigravity runner using the official Antigravity CLI (`agy acp`). Select it with an `antigravity` label, an `antigravity/<model>` label, or `[agent=antigravity]`. It uses your own native `agy` login. A comment sent while agy is responding steers the running turn on agy 1.5 or later. On older or unknown versions it is delivered in order as the next turn of the same agy session. Cyrus's tool allowlist, workspace boundaries and denials decide every permission agy asks for. Stop cancels the running turn, and later comments resume the same session. See `docs/ANTIGRAVITY.md`. ([CYPACK-1667](https://linear.app/cyrusai/issue/CYPACK-1667/integrate-antigravity-cli-into-cyrus-via-acp), [#1639](https://github.com/cyrusagents/cyrus/pull/1639))
+- Opt-in Google Antigravity runner that runs sessions on Google's Antigravity CLI (`agy acp`). The CLI is **not bundled with Cyrus**; to try it:
+  1. Install the official CLI for the user that runs Cyrus (`curl -fsSL https://antigravity.google/cli/install.sh | bash`, version 1.5 or later recommended).
+  2. Sign in once as that user with `agy` or `agy acp --login`. Cyrus uses this native login and never handles agy credentials.
+  3. If `agy` isn't on `PATH`, set `"antigravity": { "agyPath": "~/.local/bin/agy" }` in `config.json`.
+  4. Select the runner per issue with an `antigravity` label, an `antigravity/<model>` label, or `[agent=antigravity]`.
+
+  On agy 1.5 or later, a comment sent while agy is responding steers the running turn. On older versions it runs next, in order, on the same session. Cyrus's tool allowlist, workspace boundaries and denials decide every permission agy asks for. Stop cancels the running turn, and later comments resume the same session. If agy is missing or not signed in, the session says how to fix it. See `docs/ANTIGRAVITY.md`. ([CYPACK-1667](https://linear.app/cyrusai/issue/CYPACK-1667/integrate-antigravity-cli-into-cyrus-via-acp), [#1639](https://github.com/cyrusagents/cyrus/pull/1639))
 
 ## [0.2.86] - 2026-11-25
 
