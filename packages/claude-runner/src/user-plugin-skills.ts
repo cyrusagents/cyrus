@@ -14,10 +14,20 @@ export function userPluginSkillsEnabled(): boolean {
  * effective installations in this workspace instead of reading its cache index.
  * The SDK loads the plugins natively. We only add qualified skill names.
  */
+export interface UserPluginSkills {
+	/** Qualified skill names (`plugin:skill`). */
+	skills: string[];
+	/**
+	 * Absolute root folders of the plugins that contributed skills. Sessions
+	 * need Read access here so skills can open their own supporting files.
+	 */
+	roots: string[];
+}
+
 export async function discoverUserPluginSkills(options: {
 	cwd?: string;
 	configDir?: string;
-}): Promise<string[]> {
+}): Promise<UserPluginSkills> {
 	const { stdout } = await execFileAsync(
 		"claude",
 		["plugin", "list", "--json"],
@@ -28,18 +38,25 @@ export async function discoverUserPluginSkills(options: {
 			maxBuffer: 1024 * 1024,
 		},
 	);
-	return readUserPluginSkills(JSON.parse(stdout));
+	return readUserPlugins(JSON.parse(stdout));
 }
 
 export async function readUserPluginSkills(
 	installed: unknown,
 ): Promise<string[]> {
+	return (await readUserPlugins(installed)).skills;
+}
+
+export async function readUserPlugins(
+	installed: unknown,
+): Promise<UserPluginSkills> {
 	if (!Array.isArray(installed)) {
 		throw new Error("Unexpected Claude Code plugin list");
 	}
-	const skills = await Promise.all(
-		installed.map(async (plugin: unknown) => {
-			if (!plugin || typeof plugin !== "object") return [];
+	const found = await Promise.all(
+		installed.map(async (plugin: unknown): Promise<[string, string[]]> => {
+			const none: [string, string[]] = ["", []];
+			if (!plugin || typeof plugin !== "object") return none;
 			if (
 				!("scope" in plugin) ||
 				plugin.scope !== "user" ||
@@ -51,7 +68,7 @@ export async function readUserPluginSkills(
 				!("id" in plugin) ||
 				typeof plugin.id !== "string"
 			) {
-				return [];
+				return none;
 			}
 			const root =
 				"readFromFolder" in plugin &&
@@ -67,13 +84,13 @@ export async function readUserPluginSkills(
 				name === "cyrus-skills" ||
 				name === "user-skills"
 			) {
-				return [];
+				return none;
 			}
 
 			try {
 				const skillsDir = join(root, "skills");
 				const entries = await readdir(skillsDir, { withFileTypes: true });
-				return (
+				const skills = (
 					await Promise.all(
 						entries.map(async (entry) => {
 							if (
@@ -89,10 +106,14 @@ export async function readUserPluginSkills(
 						}),
 					)
 				).filter((skill): skill is string => skill !== null);
+				return [skills.length > 0 ? root : "", skills];
 			} catch {
-				return [];
+				return none;
 			}
 		}),
 	);
-	return [...new Set(skills.flat())].sort();
+	return {
+		skills: [...new Set(found.flatMap(([, skills]) => skills))].sort(),
+		roots: [...new Set(found.map(([root]) => root).filter(Boolean))].sort(),
+	};
 }

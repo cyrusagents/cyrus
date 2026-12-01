@@ -114,7 +114,10 @@ describe("ClaudeRunner", () => {
 			expected,
 		}) => {
 			vi.mocked(userPluginSkillsEnabled).mockReturnValueOnce(true);
-			vi.mocked(discoverUserPluginSkills).mockResolvedValue(["example:check"]);
+			vi.mocked(discoverUserPluginSkills).mockResolvedValue({
+				skills: ["example:check"],
+				roots: [],
+			});
 			mockQuery.mockImplementation(async function* () {});
 			const pluginRunner = new ClaudeRunner({ ...defaultConfig, skills });
 
@@ -132,8 +135,11 @@ describe("ClaudeRunner", () => {
 				.mockReturnValueOnce(true)
 				.mockReturnValueOnce(true);
 			vi.mocked(discoverUserPluginSkills)
-				.mockResolvedValueOnce(["already:available", "example:check"])
-				.mockResolvedValueOnce(["example:check"]);
+				.mockResolvedValueOnce({
+					skills: ["already:available", "example:check"],
+					roots: [],
+				})
+				.mockResolvedValueOnce({ skills: ["example:check"], roots: [] });
 			mockQuery.mockImplementation(async function* () {});
 			const logger = createLogger({ component: "test" });
 			const info = vi.spyOn(logger, "info");
@@ -153,6 +159,33 @@ describe("ClaudeRunner", () => {
 					String(message).startsWith("Added user plugin skills:"),
 				),
 			).toEqual([["Added user plugin skills: example:check"]]);
+		});
+
+		it("makes Cyrus and user plugin folders readable", async () => {
+			const userRoot = "/home/u/.claude/plugins/cache/m/example/1.0.0";
+			const cyrusRoot = "/home/u/.cyrus/user-skills-plugin";
+			vi.mocked(userPluginSkillsEnabled).mockReturnValueOnce(true);
+			vi.mocked(discoverUserPluginSkills).mockResolvedValueOnce({
+				skills: ["example:check"],
+				roots: [userRoot],
+			});
+			mockQuery.mockImplementation(async function* () {});
+
+			await new ClaudeRunner({
+				...defaultConfig,
+				allowedTools: ["Read"],
+				skills: ["managed"],
+				plugins: [{ type: "local", path: cyrusRoot }],
+			}).start("test");
+
+			// The same folder list feeds the home-directory Read denylist exemptions.
+			const options = mockQuery.mock.calls[0][0].options;
+			expect(options.allowedTools).toEqual(
+				expect.arrayContaining([
+					`Read(/${userRoot}/**)`,
+					`Read(/${cyrusRoot}/**)`,
+				]),
+			);
 		});
 
 		it("reports discovery failure without forwarding raw errors or blocking the session", async () => {

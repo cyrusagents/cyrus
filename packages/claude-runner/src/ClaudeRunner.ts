@@ -549,6 +549,59 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				promptForQuery = this.streamingPrompt;
 			}
 
+			const isDebugLogging = this.logger.getLevel() === LogLevel.DEBUG;
+
+			const env: NodeJS.ProcessEnv = {
+				...buildBaseSessionEnv(),
+				// CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is intentionally NOT set while
+				// the Linux bubblewrap sandbox side effects it triggers are being
+				// investigated. The sandbox requirements precheck is still run
+				// below so the diagnostics remain available when we re-enable.
+				// See: CYPACK-1108.
+				...this.repositoryEnv,
+				...this.config.additionalEnv,
+				// When logging at DEBUG level, enable the SDK's own debug output so
+				// --debug-to-stderr and DEBUG=1 propagate to the Claude subprocess.
+				// Explicitly set or unset to override any leaked value from process.env.
+				DEBUG_CLAUDE_AGENT_SDK: isDebugLogging ? "1" : undefined,
+			};
+
+			let skills = this.config.skills;
+			// Plugin folders whose skills this session may load. They are made
+			// readable below so skills can open their own docs and scripts —
+			// otherwise the home-directory Read denylist blocks them.
+			const pluginRoots = (this.config.plugins ?? []).map((p) => p.path);
+			if (userPluginSkillsEnabled()) {
+				try {
+					const installed = await discoverUserPluginSkills({
+						cwd: this.config.workingDirectory,
+						configDir: env.CLAUDE_CONFIG_DIR,
+					});
+					pluginRoots.push(...installed.roots);
+					if (Array.isArray(skills)) {
+						const configuredSkills = new Set(skills);
+						const added = installed.skills.filter(
+							(name) => !configuredSkills.has(name),
+						);
+						skills = [...configuredSkills, ...added];
+						if (!this.config.resumeSessionId) {
+							this.logger.info(
+								`Added user plugin skills: ${added.map((name) => JSON.stringify(name).slice(1, -1)).join(", ") || "none"}`,
+							);
+						}
+					}
+				} catch {
+					const warning =
+						"Could not list enabled Claude Code plugins. Continuing with Cyrus skills. Check that claude is on the Cyrus process PATH.";
+					this.logger.warn(warning);
+					this.config.onUserPluginSkillsWarning?.(warning);
+				}
+			}
+
+			const readableDirectories = [
+				...new Set([...(this.config.allowedDirectories ?? []), ...pluginRoots]),
+			];
+
 			// Process allowed directories by adding Read patterns to allowedTools.
 			// In auto approval mode the ordinary allowed-tool list is NOT
 			// pre-approved, so the provider's automatic review evaluates those
@@ -559,11 +612,8 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				this.config.allowedTools && !autoApproval
 					? [...this.config.allowedTools]
 					: undefined;
-			if (
-				this.config.allowedDirectories &&
-				this.config.allowedDirectories.length > 0
-			) {
-				const directoryTools = this.config.allowedDirectories.map((dir) => {
+			if (readableDirectories.length > 0) {
+				const directoryTools = readableDirectories.map((dir) => {
 					// Add extra / prefix for absolute paths to ensure Claude Code recognizes them properly
 					// See: https://docs.anthropic.com/en/docs/claude-code/settings#read-%26-edit
 					const prefixedPath = dir.startsWith("/") ? `/${dir}` : dir;
@@ -582,7 +632,7 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 			const homeDisallowedTools = this.config.workingDirectory
 				? buildHomeDirectoryDisallowedTools(
 						this.config.workingDirectory,
-						this.config.allowedDirectories ?? [],
+						readableDirectories,
 					)
 				: [];
 
@@ -677,46 +727,6 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 			// instead of failing opaquely mid-session.
 			const sandboxRequirements = checkLinuxSandboxRequirements();
 			logSandboxRequirementFailures(sandboxRequirements, this.logger);
-
-			const isDebugLogging = this.logger.getLevel() === LogLevel.DEBUG;
-
-			const env: NodeJS.ProcessEnv = {
-				...buildBaseSessionEnv(),
-				// CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is intentionally NOT set while
-				// the Linux bubblewrap sandbox side effects it triggers are being
-				// investigated. The sandbox requirements precheck is still run
-				// above so the diagnostics remain available when we re-enable.
-				// See: CYPACK-1108.
-				...this.repositoryEnv,
-				...this.config.additionalEnv,
-				// When logging at DEBUG level, enable the SDK's own debug output so
-				// --debug-to-stderr and DEBUG=1 propagate to the Claude subprocess.
-				// Explicitly set or unset to override any leaked value from process.env.
-				DEBUG_CLAUDE_AGENT_SDK: isDebugLogging ? "1" : undefined,
-			};
-
-			let skills = this.config.skills;
-			if (Array.isArray(skills) && userPluginSkillsEnabled()) {
-				try {
-					const installed = await discoverUserPluginSkills({
-						cwd: this.config.workingDirectory,
-						configDir: env.CLAUDE_CONFIG_DIR,
-					});
-					const configuredSkills = new Set(skills);
-					const added = installed.filter((name) => !configuredSkills.has(name));
-					skills = [...configuredSkills, ...added];
-					if (!this.config.resumeSessionId) {
-						this.logger.info(
-							`Added user plugin skills: ${added.map((name) => JSON.stringify(name).slice(1, -1)).join(", ") || "none"}`,
-						);
-					}
-				} catch {
-					const warning =
-						"Could not list enabled Claude Code plugins. Continuing with Cyrus skills. Check that claude is on the Cyrus process PATH.";
-					this.logger.warn(warning);
-					this.config.onUserPluginSkillsWarning?.(warning);
-				}
-			}
 
 			const queryOptions: Parameters<typeof query>[0] = {
 				prompt: promptForQuery,
