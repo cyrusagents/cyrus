@@ -214,6 +214,8 @@ export class AcpEventMapper {
 	private model: string | undefined;
 	private pendingText = "";
 	private lastText: string | null = null;
+	/** Last runner note this turn (e.g. a denied permission). */
+	private lastNote: string | null = null;
 	private tools = new Map<string, ToolState>();
 	private turnStartedAt = Date.now();
 	private turns = 0;
@@ -278,6 +280,9 @@ export class AcpEventMapper {
 	turnStarted(): void {
 		this.turnStartedAt = Date.now();
 		this.pendingText = "";
+		// Results describe this turn only, never an earlier turn's reply.
+		this.lastText = null;
+		this.lastNote = null;
 	}
 
 	/** Handle one `session/update` notification payload's `update`. */
@@ -300,6 +305,7 @@ export class AcpEventMapper {
 	/** Surface a runner-side note (e.g. a denied permission) in the timeline. */
 	note(text: string): void {
 		// Don't flush the reply being streamed: it stays one message.
+		this.lastNote = text;
 		this.emitText(`Antigravity: ${text}`, false);
 	}
 
@@ -321,7 +327,12 @@ export class AcpEventMapper {
 		}
 		this.push(
 			this.successResult(
-				this.lastText || "Antigravity turn completed",
+				this.lastText ||
+					// agy 1.5 ends the turn without a reply after a rejected
+					// permission; say why instead of a bare "completed".
+					(this.lastNote
+						? `agy ended the turn without a reply. ${this.lastNote}`
+						: "Antigravity turn completed"),
 				stopReason,
 			),
 		);

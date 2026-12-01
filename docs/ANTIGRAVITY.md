@@ -59,6 +59,8 @@ The runner is opt-in. Existing defaults are unchanged: a session uses Antigravit
 | `>= 1.5.0` (`x.y.z`, `vX.Y.Z` or `agy_acp_server_x.y.z`) | **Steer.** Sent at once as a second `session/prompt` on the same session while the first is open. agy folds it into the running turn. |
 | older, unknown or unparseable, or `promptSteering: false` | **Queued next turn.** Held at the Cyrus boundary and sent as the next `session/prompt` on the same session right after the running turn's stop reason, in arrival order. |
 
+**When agy 1.5.21 sees a steer (measured live).** agy accepts the steer prompt within milliseconds and answers the superseded `session/prompt` at once with `end_turn`; the turn continues under the steer. The model takes the new instruction at its next step boundary. A generation already in progress (for example a long paragraph) finishes first, then the steer is followed, in the same turn and reply. It is not token-level input.
+
 In both modes:
 
 - **Ownership.** Every `session/prompt` has a token, and the latest one sent owns the turn. Only the owner's answer finalizes the turn and posts its result.
@@ -121,7 +123,16 @@ The PR keeps three tiers of evidence apart:
   - Auth methods: `oauth-personal`, `oauth-business`, `gemini-api-key`, `agent-platform`.
   - Without a native login, `session/new` answers `-32000 Authentication required`. agy's log says "You are not logged into Antigravity … Silent sign-in failed".
   - The Cyrus runner then posts the sign-in hint and ends cleanly, without calling `authenticate`.
-- **Authenticated model run:** tier 2 needs a native agy login. It covers the follow-up through the runner (asserting steer or queue according to the reported version), a raw probe of what agy does with a concurrent `session/prompt`, resume and cancel.
+- **Authenticated model run (verified on agy 1.5.21, native login):**
+  - **Follow-up through the runner:** steered 8 ms after prompt 1. agy answered the superseded prompt 1 with `end_turn` 2 ms after the steer arrived, and answered the steer 2.75 s later. One result.
+  - **Raw concurrent-prompt probe:** agy accepted the second prompt mid-stream and folded it into the running turn.
+  - **Resume:** a new process resumed the session and kept its context.
+  - **Cancel:** returned `cancelled` in under 0.25 s.
+  - **Permissions:**
+    - agy asked before `execute` and before reading outside the workspace;
+    - Cyrus allowed `echo` and denied `rm` and the outside read;
+    - after a denial agy ends the turn without a reply, and Cyrus's result says so.
+  - **F1** (`apps/f1/test-drives/2026-12-01-cypack-1667-agy-acp-runner.md`): a comment sent while agy was writing a long reply went through EdgeWorker's streamed-input API as a steer on the same session. agy finished the generation it was in, then followed the steer, all in one response.
 
 ## Troubleshooting
 

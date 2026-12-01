@@ -373,6 +373,10 @@ describe("AntigravityRunner over ACP", () => {
 		expect(JSON.stringify(messages)).toContain(
 			"Cyrus denied Bash (denied by Bash(rm:*))",
 		);
+		// No reply text this turn: the result says why instead of "completed".
+		expect(results(messages)[0].result).toMatch(
+			/^agy ended the turn without a reply\. Cyrus denied/,
+		);
 	});
 
 	it("appends Cyrus's system prompt through agy's session meta when agy supports it", async () => {
