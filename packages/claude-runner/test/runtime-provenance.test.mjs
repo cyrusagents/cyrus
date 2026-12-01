@@ -53,7 +53,7 @@ const expectedProvenance = () => ({
 	installed: {
 		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.333" },
 		apiSdk: { name: "@anthropic-ai/sdk", version: "1.15.0" },
-		core: { name: "cyrus-core", version: "0.2.87-test.0" },
+		core: { name: "cyrus-core", version: "0.2.87-test.1" },
 		native: {
 			claudeCodeVersion: "2.1.333",
 			executableSha256:
@@ -61,7 +61,7 @@ const expectedProvenance = () => ({
 			name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
 			version: "0.3.333",
 		},
-		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.0" },
+		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.1" },
 	},
 	schemaVersion: 1,
 	source: {

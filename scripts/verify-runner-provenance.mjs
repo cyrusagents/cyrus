@@ -40,12 +40,12 @@ const REQUIRED_PROVENANCE = {
 	installed: {
 		agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.333"],
 		apiSdk: ["@anthropic-ai/sdk", "1.15.0"],
-		core: ["cyrus-core", "0.2.87-test.0"],
+		core: ["cyrus-core", "0.2.87-test.1"],
 		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.333"],
 		nativeClaudeCodeVersion: "2.1.333",
 		nativeExecutableSha256:
 			"5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f",
-		runner: ["cyrus-claude-runner", "0.2.87-test.0"],
+		runner: ["cyrus-claude-runner", "0.2.87-test.1"],
 	},
 	source: {
 		featureCommit: "db2ff4b1ee95f6a0d44475b78f3b93ecfd796c2d",
