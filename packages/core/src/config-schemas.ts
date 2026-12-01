@@ -139,6 +139,13 @@ export const AntigravityConfigSchema = z.object({
 	sandbox: z.boolean().optional(),
 	/** Pass `--log-file <path>` for agy's own ACP log. */
 	logFile: z.string().optional(),
+	/**
+	 * Use agy's native prompt steering (a follow-up sent as a second
+	 * `session/prompt` while the first is open) when the installed agy
+	 * reports >= 1.5.0. Default true; false always queues follow-ups as the
+	 * next turn.
+	 */
+	promptSteering: z.boolean().optional(),
 });
 export type AntigravityConfig = z.infer<typeof AntigravityConfigSchema>;
 

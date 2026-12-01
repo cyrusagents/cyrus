@@ -16,6 +16,11 @@ import {
 } from "./acp/JsonRpcConnection.js";
 import { AntigravityMessageFormatter } from "./formatter.js";
 import { toAcpMcpServers, translateMcpServers } from "./mcp.js";
+import {
+	agySteersWithPrompt,
+	type DeliveryMode,
+	PromptDispatcher,
+} from "./PromptDispatcher.js";
 import { type AcpToolCallInfo, PermissionPolicy } from "./permissions.js";
 import { type QueuedInput, TurnQueue } from "./TurnQueue.js";
 import type {
@@ -94,11 +99,16 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 	private connection: JsonRpcConnection | null = null;
 	private acpSessionId: string | null = null;
 	private queue = new TurnQueue();
-	private turnActive = false;
+	private dispatcher: PromptDispatcher | null = null;
+	private deliveryMode: DeliveryMode = "queue";
+	private agentVersion: string | undefined;
+	private pendingAgentRequests = 0;
+	private sessionDone: {
+		resolve: () => void;
+		reject: (e: unknown) => void;
+	} | null = null;
 	private wasStopped = false;
 	private cancelRequested = false;
-	private wake: (() => void) | null = null;
-	private turnLog: TurnRecord[] = [];
 	private undelivered: QueuedInput[] = [];
 	private stderrTail = "";
 	private killTimers: NodeJS.Timeout[] = [];
@@ -145,12 +155,13 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 			throw new Error("Cannot stream message: no active Antigravity session");
 		}
 		const item = this.queue.enqueue(content);
+		const duringTurn = this.dispatcher?.turnActive ?? false;
 		(item as QueuedInput & { arrivedDuringTurn?: boolean }).arrivedDuringTurn =
-			this.turnActive;
+			duringTurn;
 		this.config.logger?.debug(
-			`[AntigravityRunner] Queued input #${item.seq}${this.turnActive ? " during an active turn (delivered as the next turn)" : ""}`,
+			`[AntigravityRunner] Accepted input #${item.seq}${duringTurn ? ` during an active turn (${this.deliveryMode === "steer" ? "steers it" : "becomes the next turn"})` : ""}`,
 		);
-		this.wake?.();
+		this.dispatcher?.schedule();
 	}
 
 	completeStream(): void {
@@ -163,7 +174,8 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 
 	/** Cancel the active prompt turn (`session/cancel`); the session continues. */
 	async interrupt(): Promise<void> {
-		if (!this.turnActive || !this.connection || !this.acpSessionId) return;
+		if (!this.dispatcher?.turnActive || !this.connection || !this.acpSessionId)
+			return;
 		this.cancelRequested = true;
 		this.connection.notify("session/cancel", { sessionId: this.acpSessionId });
 	}
@@ -172,13 +184,13 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 		if (!this.child) return;
 		this.wasStopped = true;
 		this.undelivered.push(...this.queue.close());
-		if (this.turnActive && this.connection && this.acpSessionId) {
+		if (this.dispatcher?.turnActive && this.connection && this.acpSessionId) {
 			this.cancelRequested = true;
 			this.connection.notify("session/cancel", {
 				sessionId: this.acpSessionId,
 			});
 		}
-		this.wake?.();
+		if (!this.dispatcher?.turnActive) this.sessionDone?.resolve();
 		this.scheduleKill(this.config.stopGraceMs ?? DEFAULT_STOP_GRACE_MS);
 	}
 
@@ -196,7 +208,7 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 
 	/** Per-input delivery record (attribution / streaming-input evidence). */
 	getTurnLog(): TurnRecord[] {
-		return this.turnLog.map((record) => ({ ...record }));
+		return this.dispatcher?.getRecords() ?? [];
 	}
 
 	/** Inputs accepted but never sent (only possible after `stop()`). */
@@ -215,7 +227,8 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 			isRunning: true,
 		};
 		this.queue = new TurnQueue();
-		this.turnLog = [];
+		this.dispatcher = null;
+		this.pendingAgentRequests = 0;
 		this.undelivered = [];
 		this.wasStopped = false;
 		this.stderrTail = "";
@@ -225,7 +238,7 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 		let fatal: { code: string; message: string } | undefined;
 		try {
 			await this.openSession();
-			await this.pumpTurns();
+			await this.runDispatcher();
 		} catch (error) {
 			if (!this.wasStopped) {
 				fatal =
@@ -316,6 +329,12 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 			onNotification: (method, params) =>
 				this.handleNotification(method, params),
 			onTrace: this.config.onProtocolTrace,
+			// agy refuses prompts while it waits on a client answer; release
+			// held input only after the answer has actually been written.
+			onResponded: () => {
+				this.pendingAgentRequests = Math.max(0, this.pendingAgentRequests - 1);
+				this.dispatcher?.schedule();
+			},
 			// The process exit handler closes the connection with the real
 			// exit status / stderr tail.
 			closeOnInputEnd: false,
@@ -329,7 +348,12 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 					`agy exited (${signal ? `signal ${signal}` : `code ${code}`}).${tail ? `\n${tail}` : ""}`,
 				),
 			);
-			this.wake?.();
+			this.sessionDone?.reject(
+				new FatalError(
+					"agent_exited",
+					`agy exited (${signal ? `signal ${signal}` : `code ${code}`}).${tail ? `\n${tail}` : ""}`,
+				),
+			);
 		});
 
 		const init = await Promise.race([
@@ -349,6 +373,18 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 				`agy answered with ACP protocol version ${init?.protocolVersion}; Cyrus speaks ${ACP_PROTOCOL_VERSION}.`,
 			);
 		}
+		this.agentVersion =
+			typeof init.agentInfo?.version === "string"
+				? init.agentInfo.version
+				: undefined;
+		this.deliveryMode =
+			this.config.promptSteering !== false &&
+			agySteersWithPrompt(this.agentVersion)
+				? "steer"
+				: "queue";
+		this.config.logger?.info(
+			`[AntigravityRunner] agy ${this.agentVersion ?? "(unknown version)"}: follow-ups ${this.deliveryMode === "steer" ? "steer the running turn" : "queue as the next turn"}`,
+		);
 		const caps = (init.agentCapabilities ?? {}) as Record<string, any>;
 		const sessionCaps = (caps.sessionCapabilities ?? {}) as Record<string, any>;
 		this.sessionCanClose = Boolean(sessionCaps.close);
@@ -461,72 +497,67 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 		return wanted;
 	}
 
-	/** Send queued inputs one prompt turn at a time until the queue drains. */
-	private async pumpTurns(): Promise<void> {
-		while (!this.wasStopped) {
-			const item = this.queue.shift();
-			if (!item && this.turnLog.length === 0 && !this.connection?.isClosed) {
-				// Streaming start without an initial prompt: wait for the first message.
-				await new Promise<void>((resolve) => {
-					this.wake = resolve;
-				});
-				this.wake = null;
-				continue;
-			}
-			if (!item) {
-				// Idle with nothing queued: end the session. Closing synchronously
-				// means a later addStreamMessage throws and the caller resumes.
-				this.undelivered.push(...this.queue.close());
-				return;
-			}
-			await this.runTurn(item);
-		}
+	/** What this agy build does with a prompt sent while another is open. */
+	getDeliveryMode(): DeliveryMode {
+		return this.deliveryMode;
 	}
 
-	private async runTurn(item: QueuedInput): Promise<void> {
+	/** Drive queued inputs into the agy session until it goes idle. */
+	private async runDispatcher(): Promise<void> {
 		const connection = this.connection;
 		const sessionId = this.acpSessionId;
 		if (!connection || !sessionId) return;
-		const record: TurnRecord = {
-			seq: item.seq,
-			receivedAt: item.receivedAt,
-			sentAt: Date.now(),
-			arrivedDuringTurn: Boolean(
-				(item as QueuedInput & { arrivedDuringTurn?: boolean })
-					.arrivedDuringTurn,
-			),
-		};
-		this.turnLog.push(record);
-		this.turnActive = true;
-		this.cancelRequested = false;
-		this.mapper.turnStarted();
+		const done = new Promise<void>((resolve, reject) => {
+			this.sessionDone = { resolve, reject };
+		});
+		const isFatal = (error: unknown) =>
+			error instanceof FatalError || connection.isClosed;
+		const dispatcher = new PromptDispatcher({
+			queue: this.queue,
+			mode: this.deliveryMode,
+			sendPrompt: async (item, deliveredAs) => {
+				const response = await connection.request<{ stopReason?: string }>(
+					"session/prompt",
+					{
+						sessionId,
+						prompt: [{ type: "text", text: item.text }],
+						_meta: { cyrus: { inputSeq: item.seq, delivery: deliveredAs } },
+					},
+				);
+				return { stopReason: response?.stopReason ?? "end_turn" };
+			},
+			hasPendingAgentRequests: () => this.pendingAgentRequests > 0,
+			isStopped: () => this.wasStopped,
+			onTurnStarted: () => {
+				this.cancelRequested = false;
+				this.mapper.turnStarted();
+			},
+			onTurnCompleted: (stopReason) => {
+				this.mapper.turnCompleted(stopReason);
+				if (this.wasStopped) this.sessionDone?.resolve();
+			},
+			onTurnFailed: (message) => {
+				this.mapper.turnFailed("agent_error", message);
+				if (this.wasStopped) this.sessionDone?.resolve();
+			},
+			onNote: (text) => this.mapper.note(text),
+			onIdle: () => {
+				// Nothing running or queued: end the session. Closing the queue
+				// synchronously means a later addStreamMessage throws and the
+				// caller resumes the session instead.
+				this.undelivered.push(...this.queue.close());
+				this.sessionDone?.resolve();
+			},
+			onFatal: (error) => this.sessionDone?.reject(error),
+			isFatal,
+		});
+		this.dispatcher = dispatcher;
+		dispatcher.schedule();
 		try {
-			const response = await connection.request<{ stopReason?: string }>(
-				"session/prompt",
-				{
-					sessionId,
-					prompt: [{ type: "text", text: item.text }],
-					_meta: { cyrus: { inputSeq: item.seq } },
-				},
-			);
-			const stopReason = response?.stopReason ?? "end_turn";
-			record.stopReason = stopReason;
-			this.mapper.turnCompleted(stopReason);
-		} catch (error) {
-			record.stopReason = "error";
-			if (error instanceof FatalError) throw error;
-			if (connection.isClosed) throw error;
-			const code =
-				error instanceof JsonRpcError && error.code === ACP_AUTH_REQUIRED
-					? "auth_required"
-					: "agent_error";
-			this.mapper.turnFailed(
-				code,
-				error instanceof Error ? error.message : String(error),
-			);
+			await done;
 		} finally {
-			record.completedAt = Date.now();
-			this.turnActive = false;
+			dispatcher.dispose();
+			this.sessionDone = null;
 		}
 	}
 
@@ -588,6 +619,15 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 	}
 
 	private async handleAgentRequest(
+		method: string,
+		params: unknown,
+	): Promise<unknown> {
+		// Counted until the answer is written (see onResponded).
+		this.pendingAgentRequests += 1;
+		return this.answerAgentRequest(method, params);
+	}
+
+	private async answerAgentRequest(
 		method: string,
 		params: unknown,
 	): Promise<unknown> {

@@ -414,6 +414,144 @@ describe("AntigravityRunner over ACP", () => {
 	});
 });
 
+describe("agy >= 1.5 native prompt steering", () => {
+	afterEach(() => {
+		delete process.env.FAKE_ACP_VERSION;
+		delete process.env.FAKE_ACP_CHUNK_DELAY_MS;
+	});
+
+	const prompts = () => agentLog().filter((e) => e.event === "prompt_received");
+
+	async function steerScenario(mode: string, delayMs = 60) {
+		process.env.FAKE_ACP_VERSION = "1.5.0";
+		process.env.FAKE_ACP_CHUNK_DELAY_MS = String(delayMs);
+		const { runner, messages } = makeRunner(mode);
+		const done = runner.startStreaming("first");
+		await waitFor(() =>
+			agentLog().some((e) => e.event === "chunk_sent" && e.seq === 1),
+		);
+		runner.addStreamMessage("second");
+		await done;
+		return { runner, messages };
+	}
+
+	it("sends a follow-up as a second session/prompt into the running turn (true steering, no cancel)", async () => {
+		const { runner, messages } = await steerScenario("steer");
+		expect(runner.getDeliveryMode()).toBe("steer");
+		// agy received prompt 2 while prompt 1's turn was still running.
+		expect(prompts().map((p) => [p.seq, p.activeTurnAtReceipt])).toEqual([
+			[1, null],
+			[2, 1],
+		]);
+		expect(received("session/cancel")).toEqual([]);
+		expect(received("session/new")).toHaveLength(1);
+		// One logical turn, one result, carrying the steered reply.
+		expect(results(messages).map((r) => r.result)).toEqual([
+			"reply 1 to: first | steered by #2: second",
+		]);
+		expect(
+			runner
+				.getTurnLog()
+				.map((t) => [
+					t.seq,
+					t.deliveredAs,
+					t.status,
+					t.steeredOverSeq ?? null,
+					Boolean(t.superseded),
+				]),
+		).toEqual([
+			[1, "prompt", "accepted", null, true],
+			[2, "steer", "accepted", 1, false],
+		]);
+		expect(runner.getUndeliveredInputs()).toEqual([]);
+	});
+
+	it("ignores the superseded prompt's late answer (settles after the steer) — no second finalize", async () => {
+		const { messages } = await steerScenario("steer");
+		const log = agentLog();
+		const late = log.find((e) => e.event === "prompt_answered" && e.seq === 1);
+		const owner = log.find((e) => e.event === "prompt_answered" && e.seq === 2);
+		expect(late?.late).toBe(true);
+		expect(late!.t).toBeGreaterThanOrEqual(owner!.t);
+		expect(results(messages)).toHaveLength(1);
+	});
+
+	it("does not end the steered turn when the superseded prompt answers early", async () => {
+		const { messages } = await steerScenario("steer-early");
+		const log = agentLog();
+		const early = log.find(
+			(e) => e.event === "prompt_answered" && e.seq === 1,
+		)!;
+		const steeredChunk = log.find(
+			(e) => e.event === "chunk_sent" && e.seq === 2,
+		)!;
+		expect(early.t).toBeLessThanOrEqual(steeredChunk.t);
+		expect(results(messages).map((r) => r.result)).toEqual([
+			"reply 1 to: first | steered by #2: second",
+		]);
+	});
+
+	it("retries a steer agy refused while a permission/question answer was pending, delivering it once", async () => {
+		const { runner, messages } = await steerScenario("steer-refuse", 150);
+		const log = agentLog();
+		expect(
+			log.filter((e) => e.event === "steer_refused").map((e) => e.seq),
+		).toEqual([2]);
+		const second = runner.getTurnLog().find((t) => t.seq === 2)!;
+		expect(second).toMatchObject({ refusals: 1, status: "accepted" });
+		// Accepted exactly once (as a steer, or as the next prompt if turn 1 had ended).
+		const acceptedTwice =
+			log.filter((e) => e.event === "steer_accepted" && e.seq === 2).length +
+			log.filter(
+				(e) =>
+					e.event === "prompt_received" &&
+					e.seq === 2 &&
+					e.activeTurnAtReceipt === null,
+			).length;
+		expect(acceptedTwice).toBe(1);
+		expect(JSON.stringify(results(messages))).toContain("second");
+	});
+
+	it("never re-sends a steer after an ambiguous error", async () => {
+		const { runner, messages } = await steerScenario("steer-ambiguous");
+		expect(prompts().filter((p) => p.seq === 2)).toHaveLength(1);
+		expect(runner.getTurnLog().find((t) => t.seq === 2)).toMatchObject({
+			status: "failed",
+		});
+		expect(JSON.stringify(messages)).toContain(
+			"input #2 failed and was not re-sent",
+		);
+		expect(results(messages).map((r) => r.result)).toEqual([
+			"reply 1 to: first",
+		]);
+	});
+
+	it.each([
+		["an older agy (1.4.9)", "1.4.9", {}],
+		["an agy that reports no version", "", {}],
+		["promptSteering: false", "1.5.0", { promptSteering: false }],
+	] as const)("falls back to ordered queued turns for %s", async (_label, version, overrides) => {
+		process.env.FAKE_ACP_VERSION = version;
+		process.env.FAKE_ACP_CHUNK_DELAY_MS = "60";
+		const { runner, messages } = makeRunner("steer", overrides);
+		const done = runner.startStreaming("first");
+		await waitFor(() =>
+			agentLog().some((e) => e.event === "chunk_sent" && e.seq === 1),
+		);
+		runner.addStreamMessage("second");
+		await done;
+		expect(runner.getDeliveryMode()).toBe("queue");
+		expect(prompts().map((p) => [p.seq, p.activeTurnAtReceipt])).toEqual([
+			[1, null],
+			[2, null],
+		]);
+		expect(results(messages).map((r) => r.result)).toEqual([
+			"reply 1 to: first",
+			"reply 2 to: second",
+		]);
+	});
+});
+
 describe("resolveAgyPath", () => {
 	it("uses config, then CYRUS_AGY_PATH, then agy on PATH, and expands ~/", () => {
 		const home = process.env.HOME as string;

@@ -618,6 +618,9 @@
 				},
 				"logFile": {
 					"type": "string"
+				},
+				"promptSteering": {
+					"type": "boolean"
 				}
 			},
 			"additionalProperties": false

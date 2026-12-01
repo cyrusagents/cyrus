@@ -15,6 +15,14 @@
  *   badproto   answers initialize with protocolVersion 2
  *   crash      exits with status 3 after initialize
  *   tools      asks permission for an execute, an out-of-root edit, and fs calls
+ *   steer*     like normal, but a prompt sent during a running turn steers it
+ *              (agy >= 1.5 behavior; set FAKE_ACP_VERSION=1.5.0):
+ *     steer            the steering prompt is answered first, then the
+ *                      superseded prompt answers late
+ *     steer-early      the superseded prompt answers as soon as it is steered
+ *     steer-refuse     the first steer is refused like agy does while a
+ *                      permission/question answer is pending (#44729)
+ *     steer-ambiguous  the steer fails with a non-refusal error
  */
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -43,6 +51,7 @@ const callClient = (method, params) =>
 const SESSION_ID = "fake-session-1";
 let activeTurn = null; // { seq, cancelled }
 let turnCounter = 0;
+let refusedOnce = false;
 
 const update = (sessionUpdate, fields) =>
 	send({
@@ -61,11 +70,43 @@ async function runPrompt(id, params) {
 		activeTurnAtReceipt: activeTurn?.seq ?? null,
 	});
 	if (activeTurn) {
-		// A real agy steers here; the fake just records it and rejects.
-		send({ id, error: { code: -32600, message: "turn already active" } });
+		if (!MODE.startsWith("steer")) {
+			// ACP v1 does not define this; the fake rejects it so a test fails loudly.
+			send({ id, error: { code: -32600, message: "turn already active" } });
+			return;
+		}
+		if (MODE === "steer-refuse" && !refusedOnce) {
+			refusedOnce = true;
+			log({ event: "steer_refused", seq });
+			send({
+				id,
+				error: {
+					code: -32600,
+					message: `Can't add this prompt to session ${SESSION_ID}: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again`,
+				},
+			});
+			return;
+		}
+		if (MODE === "steer-ambiguous") {
+			log({ event: "steer_failed", seq });
+			send({ id, error: { code: -32603, message: "Internal error" } });
+			return;
+		}
+		log({ event: "steer_accepted", seq, steeredOverSeq: activeTurn.seq });
+		activeTurn.steers.push({ id, seq, text });
+		if (MODE === "steer-early") {
+			// The superseded prompt answers right away; the turn goes on.
+			log({
+				event: "prompt_answered",
+				seq: activeTurn.seq,
+				stopReason: "end_turn",
+			});
+			send({ id: activeTurn.id, result: { stopReason: "end_turn" } });
+			activeTurn.answered = true;
+		}
 		return;
 	}
-	const turn = { seq, cancelled: false };
+	const turn = { id, seq, cancelled: false, steers: [], answered: false };
 	activeTurn = turn;
 	turnCounter += 1;
 	const n = turnCounter;
@@ -226,8 +267,30 @@ async function runPrompt(id, params) {
 		update("agent_message_chunk", { content: { type: "text", text: piece } });
 		await sleep(CHUNK_DELAY_MS);
 	}
+	// Steers fold into this running turn: the reply continues with them.
+	for (const steer of turn.steers) {
+		const piece = ` | steered by #${steer.seq}: ${steer.text}`;
+		log({ event: "chunk_sent", seq: steer.seq, piece });
+		update("agent_message_chunk", { content: { type: "text", text: piece } });
+		await sleep(CHUNK_DELAY_MS);
+	}
 	activeTurn = null;
 	const stopReason = turn.cancelled ? "cancelled" : "end_turn";
+	const last = turn.steers.at(-1);
+	if (last) {
+		// The latest prompt answers first; the superseded one answers late.
+		log({ event: "turn_completed", seq: last.seq, stopReason });
+		for (const steer of [...turn.steers].reverse()) {
+			log({ event: "prompt_answered", seq: steer.seq, stopReason });
+			send({ id: steer.id, result: { stopReason } });
+		}
+		if (!turn.answered) {
+			await sleep(CHUNK_DELAY_MS);
+			log({ event: "prompt_answered", seq, stopReason, late: true });
+			send({ id, result: { stopReason } });
+		}
+		return;
+	}
 	log({ event: "turn_completed", seq, stopReason });
 	send({ id, result: { stopReason } });
 }
@@ -261,7 +324,10 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 								? { close: true }
 								: { resume: true, close: true },
 					},
-					agentInfo: { name: "fake-agy", version: "0.0.0" },
+					agentInfo: {
+						name: "fake-agy",
+						version: process.env.FAKE_ACP_VERSION || "0.0.0",
+					},
 					authMethods: [{ id: "oauth-personal", name: "Log in with Google" }],
 				},
 			});

@@ -12,6 +12,11 @@ export interface AntigravitySettings {
 	sandbox?: boolean;
 	/** Pass `--log-file <path>` for agy's own ACP log. */
 	logFile?: string;
+	/**
+	 * Use agy's native prompt steering when the installed agy supports it
+	 * (>= 1.5.0). Default true; false always queues follow-ups as next turns.
+	 */
+	promptSteering?: boolean;
 }
 
 export interface AntigravityRunnerConfig
@@ -38,7 +43,7 @@ export interface AntigravityRunnerEvents {
 }
 
 /**
- * How one queued Cyrus input was delivered to agy, for attribution and the
+ * How one Cyrus input was delivered to agy, for attribution and the
  * streaming-input acceptance evidence.
  */
 export interface TurnRecord {
@@ -46,12 +51,32 @@ export interface TurnRecord {
 	seq: number;
 	/** Epoch ms when Cyrus accepted the input (`addStreamMessage`). */
 	receivedAt: number;
-	/** Epoch ms when the `session/prompt` request was sent to agy. */
-	sentAt: number;
-	/** Epoch ms when agy answered with a stop reason. */
-	completedAt?: number;
-	/** ACP stop reason (`end_turn`, `cancelled`, …) or `error`. */
-	stopReason?: string;
-	/** Whether another prompt turn was active when this input arrived. */
+	/** Whether a prompt turn was active when this input arrived. */
 	arrivedDuringTurn: boolean;
+	/**
+	 * `prompt`: started a turn. `steer`: sent while an earlier prompt of the
+	 * same turn was still open (agy >= 1.5.0 only).
+	 */
+	deliveredAs: "prompt" | "steer";
+	/**
+	 * `sent`: written to agy, no answer yet. `accepted`: agy answered with a
+	 * stop reason. `refused`: agy explicitly did not take it (re-sent later).
+	 * `failed`: ambiguous error — never re-sent.
+	 */
+	status: "queued" | "sent" | "accepted" | "refused" | "failed";
+	/** Epoch ms when the (latest) `session/prompt` was written to agy. */
+	sentAt: number;
+	/** Epoch ms when agy answered the (latest) `session/prompt`. */
+	settledAt?: number;
+	/** ACP stop reason from agy's answer. */
+	stopReason?: string;
+	/** Input whose open prompt this one steered over. */
+	steeredOverSeq?: number;
+	/** A later steer took over this prompt's turn; its answer did not finalize it. */
+	superseded?: boolean;
+	/** Times agy refused this input before accepting it. */
+	refusals?: number;
+	/** Internal prompt token (ownership). */
+	promptToken?: number;
+	error?: string;
 }

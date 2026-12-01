@@ -55,6 +55,8 @@ export interface JsonRpcConnectionOptions {
 	 * `close()` themselves. Default true.
 	 */
 	closeOnInputEnd?: boolean;
+	/** Called after the answer to an inbound request has been written. */
+	onResponded?: (method: string) => void;
 	/** Every raw line in either direction (diagnostics / transcripts). */
 	onTrace?: (direction: "in" | "out", message: unknown) => void;
 }
@@ -171,6 +173,8 @@ export class JsonRpcConnection {
 							message: error instanceof Error ? error.message : String(error),
 						};
 			this.write({ jsonrpc: "2.0", id, error: rpcError });
+		} finally {
+			this.options.onResponded?.(method);
 		}
 	}
 }

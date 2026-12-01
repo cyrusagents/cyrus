@@ -16,6 +16,14 @@ export {
 	translateMcpServers,
 } from "./mcp.js";
 export {
+	AGY_PROMPT_STEERING_RELEASE,
+	agySteersWithPrompt,
+	type DeliveryMode,
+	isPromptRefusal,
+	PromptDispatcher,
+	parseAgyVersion,
+} from "./PromptDispatcher.js";
+export {
 	type AcpToolCallInfo,
 	commandSegments,
 	type PermissionDecision,

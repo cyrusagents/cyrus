@@ -34,6 +34,7 @@ The runner is opt-in. Existing defaults are unchanged: a session uses Antigravit
    | `agyPath` | `agy` on `PATH` (or `CYRUS_AGY_PATH`) | Path to the official binary. A leading `~/` is expanded. |
    | `sandbox` | `false` | Passes `--sandbox`, so agy runs commands in its OS sandbox. |
    | `logFile` | — | Passes `--log-file` for agy's own ACP log. |
+   | `promptSteering` | `true` | Use agy's native prompt steering when agy reports ≥ 1.5.0. Set `false` to always queue follow-ups as next turns. |
    | `antigravityDefaultModel` | agy's default | Applied through agy's ACP model option when agy offers that model. Otherwise agy's default is kept and a warning is logged. `CYRUS_ANTIGRAVITY_DEFAULT_MODEL` overrides it. |
 
 4. Select the runner for an issue in any of these ways:
@@ -45,23 +46,31 @@ The runner is opt-in. Existing defaults are unchanged: a session uses Antigravit
 
 **How input enters Cyrus.**
 - Cyrus's streamed-input API takes complete user messages. `startStreaming(initialPrompt)` opens the session, and each `addStreamMessage(text)` is one complete message: a Linear comment, a Slack or Zulip message, or an issue-update notice.
-- Nothing upstream sends partial fragments, so a message is never split or merged. It is the unit that becomes an ACP prompt.
+- Nothing upstream sends partial fragments, so a message is never split or merged. Each message gets a sequence number and is sent as one ACP prompt (`[{ type: "text" }]`) tagged `_meta.cyrus.inputSeq`.
 
 **What the protocol allows.**
-- ACP v1 accepts complete prompt turns only (`session/prompt` with content blocks). A turn ends when the agent answers with a `stopReason`, and the client may then send the next `session/prompt`.
-- ACP v1 defines no mid-turn user input.
-- Google's ACP page says agy steers a running turn when it receives a prompt mid-turn. That is agy-specific, unspecified by ACP, and Cyrus does not rely on it (see [Evidence status](#evidence-status)).
+- ACP v1 defines complete prompt turns only. A turn ends when the agent answers its `session/prompt` with a `stopReason`. ACP defines no mid-turn user input and no token-level input.
+- **agy ≥ 1.5.0 adds provider-specific steering.** A second complete `session/prompt` sent to the same session while the first is still open steers the running turn, without a `session/cancel`. The 1.4 harness queues it instead. Google's ACP guide and T3 Code's Antigravity adapter both describe this.
 
-**What Cyrus does.** Each Antigravity session is one `agy acp` process with one ACP session.
-1. Every message gets a sequence number and enters an ordered queue at the Cyrus boundary.
-2. Exactly one `session/prompt` is in flight at a time. Each prompt carries `_meta.cyrus.inputSeq` for attribution.
-3. A message that arrives while agy is streaming a response stays in the queue (**input buffering**). agy does not see it yet.
-4. As soon as agy answers the running turn with its stop reason, the oldest queued message is sent as the next `session/prompt` on the same session (**queued next turn**).
-5. No prompt is ever sent while a turn is running. There is **no in-turn steering**.
-6. When a turn ends and nothing is queued, the session ends. A later message is rejected by the runner, and Cyrus resumes the same agy session in a new process (`session/resume`, or `session/load` with the replayed history suppressed). So nothing is dropped.
-7. Each queued message is sent exactly once. Messages still queued when someone presses stop are reported as undelivered, not silently lost.
+**What Cyrus does.** Each Antigravity session is one `agy acp` process with one ACP session. After `initialize`, Cyrus reads `agentInfo.version`:
 
-So agy sees a follow-up at the first moment ACP allows: right after the current turn's stop reason, in arrival order, with the turn attribution kept. Streamed *output* (agy's message chunks) is rendered live as before; that is separate from input and doesn't make input steering.
+| agy reports | Delivery of a message arriving while agy is responding |
+| --- | --- |
+| `>= 1.5.0` (`x.y.z`, `vX.Y.Z` or `agy_acp_server_x.y.z`) | **Steer.** Sent at once as a second `session/prompt` on the same session while the first is open. agy folds it into the running turn. |
+| older, unknown or unparseable, or `promptSteering: false` | **Queued next turn.** Held at the Cyrus boundary and sent as the next `session/prompt` on the same session right after the running turn's stop reason, in arrival order. |
+
+In both modes:
+
+- **Ownership.** Every `session/prompt` has a token, and the latest one sent owns the turn. Only the owner's answer finalizes the turn and posts its result.
+  - A superseded prompt may answer before its steer or after the turn has finalized. Its answer is recorded but never finalizes anything, so an early answer can't end the steered turn and a late one can't end a later turn.
+- **Pending agent requests.** While agy waits on Cyrus to answer one of its requests (permission, question, `fs/*`), new input is held and that request is left alone. agy refuses prompts in this state ([T3 Code #44729](https://github.com/pingdotgg/t3code/issues/44729)). Held input is released only after the answer has been written to agy.
+- **Send vs. acceptance.** Each input's record moves through `queued` → `sent` (written to agy) → `accepted` (agy answered with a stop reason).
+  - **`refused`:** agy explicitly did not take the prompt ("Agent is already processing…" or "…waiting for a permission or question answer…"). The input is put back at the front and re-sent after a short backoff, and later input waits behind it.
+  - **`failed`:** any other error is ambiguous, because agy may have taken the prompt. It is never re-sent; the failure is noted in the timeline.
+- **Cancel and stop.** These send `session/cancel`. Input still queued when someone presses stop is reported as undelivered.
+- **After the session ends.** A later message is rejected by the runner, and Cyrus resumes the same agy session in a new process.
+
+Streamed *output* (agy's message chunks) is rendered live either way. That says nothing about input: streamed output does not mean streamed input.
 
 ## Sessions
 
@@ -97,9 +106,15 @@ So agy sees a follow-up at the first moment ACP allows: right after the current 
 ## Evidence status
 
 The PR keeps three tiers of evidence apart:
-- **Protocol fixtures (CI):** a fake ACP agent (`test/fixtures/fake-acp-agent.mjs`) records, for every `session/prompt`, whether another turn was active when it arrived. The acceptance test proves buffering, queued next turns and no steering, plus attribution, cancel, stop, resume and the permission/fs boundaries.
+- **Protocol fixtures (CI):** a fake ACP agent (`test/fixtures/fake-acp-agent.mjs`) can act like agy < 1.5 (queues) or ≥ 1.5 (steers), and records whether another turn was active when each `session/prompt` arrived. The tests cover:
+  - buffering and queued next turns, with no overlap, on older or unknown versions;
+  - true steering on ≥ 1.5;
+  - both settlement orders of a superseded prompt;
+  - refusal-and-retry and the never-replay rule for ambiguous errors;
+  - version and config fallback;
+  - attribution, cancel, stop, resume and the permission/fs boundaries.
 - **Real CLI handshake:** `test/agy-acp.live.test.ts` tier 1 (`initialize` and `session/new`) needs no login.
-- **Authenticated model run:** tier 2 needs a native agy login. It covers the ordered follow-up, a probe of what agy does with a concurrent `session/prompt` (steering), resume and cancel.
+- **Authenticated model run:** tier 2 needs a native agy login. It covers the follow-up through the runner (asserting steer or queue according to the reported version), a raw probe of what agy does with a concurrent `session/prompt`, resume and cancel.
 
 ## Troubleshooting
 

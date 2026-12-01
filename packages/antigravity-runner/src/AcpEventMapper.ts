@@ -299,7 +299,7 @@ export class AcpEventMapper {
 
 	/** Surface a runner-side note (e.g. a denied permission) in the timeline. */
 	note(text: string): void {
-		this.flushText();
+		// Don't flush the reply being streamed: it stays one message.
 		this.emitText(`Antigravity: ${text}`, false);
 	}
 

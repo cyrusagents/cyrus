@@ -41,6 +41,15 @@ export class TurnQueue {
 		return item;
 	}
 
+	/**
+	 * Put back a message agy explicitly refused (it never accepted it), ahead
+	 * of everything queued after it, so order is preserved on retry.
+	 */
+	requeueFront(item: QueuedInput): void {
+		if (this.closed) return;
+		this.items.unshift(item);
+	}
+
 	/** Remove and return the oldest queued message, if any. */
 	shift(): QueuedInput | undefined {
 		return this.items.shift();

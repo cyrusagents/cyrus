@@ -158,6 +158,7 @@ let authenticated = false;
 			);
 			const stops = trace.filter((e) => e.dir === "in" && e.stop);
 			evidence.orderedFollowUp = {
+				deliveryMode: runner.getDeliveryMode(),
 				sessionId: info.sessionId,
 				turnLog: runner.getTurnLog(),
 				promptSentAt: prompts.map((p) => ({ seq: p.seq, t: p.t })),
@@ -171,8 +172,15 @@ let authenticated = false;
 			};
 			save();
 			expect(prompts.map((p) => p.seq)).toEqual([1, 2]);
-			expect(prompts[1]!.t).toBeGreaterThanOrEqual(stops[0]!.t);
 			expect(runner.getTurnLog()[1]!.arrivedDuringTurn).toBe(true);
+			if (runner.getDeliveryMode() === "steer") {
+				// agy >= 1.5: the follow-up went in before turn 1's stop reason.
+				expect(prompts[1]!.t).toBeLessThanOrEqual(stops[0]!.t);
+				expect(runner.getTurnLog()[1]!.deliveredAs).toBe("steer");
+			} else {
+				// Queued fallback: only after turn 1's stop reason.
+				expect(prompts[1]!.t).toBeGreaterThanOrEqual(stops[0]!.t);
+			}
 		},
 		TIMEOUT,
 	);

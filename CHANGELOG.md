@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Opt-in Google Antigravity runner using the official Antigravity CLI (`agy acp`). Select it with an `antigravity` label, an `antigravity/<model>` label, or `[agent=antigravity]`. It uses your own native `agy` login. Comments sent while agy is responding are delivered in order as the next turn of the same agy session. Cyrus's tool allowlist, workspace boundaries and denials decide every permission agy asks for. Stop cancels the running turn, and later comments resume the same session. See `docs/ANTIGRAVITY.md`. ([CYPACK-1667](https://linear.app/cyrusai/issue/CYPACK-1667/integrate-antigravity-cli-into-cyrus-via-acp), [#1639](https://github.com/cyrusagents/cyrus/pull/1639))
+- Opt-in Google Antigravity runner using the official Antigravity CLI (`agy acp`). Select it with an `antigravity` label, an `antigravity/<model>` label, or `[agent=antigravity]`. It uses your own native `agy` login. A comment sent while agy is responding steers the running turn on agy 1.5 or later. On older or unknown versions it is delivered in order as the next turn of the same agy session. Cyrus's tool allowlist, workspace boundaries and denials decide every permission agy asks for. Stop cancels the running turn, and later comments resume the same session. See `docs/ANTIGRAVITY.md`. ([CYPACK-1667](https://linear.app/cyrusai/issue/CYPACK-1667/integrate-antigravity-cli-into-cyrus-via-acp), [#1639](https://github.com/cyrusagents/cyrus/pull/1639))
 
 ## [0.2.86] - 2026-11-25
 
