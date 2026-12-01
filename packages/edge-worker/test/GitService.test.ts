@@ -1,4 +1,4 @@
-import { execSync, spawn } from "node:child_process";
+import { execFile, execSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import {
 	existsSync,
@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitService } from "../src/GitService.js";
 
 vi.mock("node:child_process", () => ({
+	execFile: vi.fn(),
 	execSync: vi.fn(),
 	spawn: vi.fn(),
 }));
@@ -34,6 +35,32 @@ vi.mock("../src/WorktreeIncludeService.js", () => ({
 }));
 
 const mockExecSync = vi.mocked(execSync);
+const mockExecFile = vi.mocked(execFile);
+/**
+ * Fake git: receives the argument array GitService passes to `execFile("git", ...)`
+ * and returns stdout (or throws to simulate a non-zero exit). Results are
+ * delivered asynchronously, like the real `execFile`.
+ */
+const mockGit =
+	vi.fn<(args: string[], opts: any) => string | Buffer | undefined>();
+const installAsyncGitMock = () => {
+	mockExecFile.mockImplementation(((
+		_file: string,
+		args: string[],
+		opts: any,
+		callback: (error: Error | null, stdout: string, stderr: string) => void,
+	) => {
+		setImmediate(() => {
+			try {
+				const stdout = mockGit(args, opts);
+				callback(null, stdout == null ? "" : String(stdout), "");
+			} catch (error) {
+				callback(error as Error, "", "");
+			}
+		});
+		return {} as any;
+	}) as any);
+};
 const mockSpawn = vi.mocked(spawn);
 const mockExistsSync = vi.mocked(existsSync);
 const mockMkdirSync = vi.mocked(mkdirSync);
@@ -94,6 +121,9 @@ describe("GitService", () => {
 		vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 		vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 		mockSuccessfulSpawn();
+		mockGit.mockReset();
+		mockGit.mockReturnValue("");
+		installAsyncGitMock();
 		gitService = new GitService({ cyrusHome: "/home/user/.cyrus" }, mockLogger);
 	});
 
@@ -165,8 +195,8 @@ describe("GitService", () => {
 	});
 
 	describe("findWorktreeByBranch", () => {
-		it("returns the worktree path when the branch is found", () => {
-			mockExecSync.mockReturnValue(
+		it("returns the worktree path when the branch is found", async () => {
+			mockGit.mockReturnValue(
 				[
 					"worktree /home/user/repo",
 					"HEAD abc123def456",
@@ -179,7 +209,7 @@ describe("GitService", () => {
 				].join("\n"),
 			);
 
-			const result = gitService.findWorktreeByBranch(
+			const result = await gitService.findWorktreeByBranch(
 				"cyrustester/eng-97-fix-shader",
 				"/home/user/repo",
 			);
@@ -187,8 +217,8 @@ describe("GitService", () => {
 			expect(result).toBe("/home/user/.cyrus/worktrees/ENG-97");
 		});
 
-		it("returns null when the branch is not found", () => {
-			mockExecSync.mockReturnValue(
+		it("returns null when the branch is not found", async () => {
+			mockGit.mockReturnValue(
 				[
 					"worktree /home/user/repo",
 					"HEAD abc123def456",
@@ -197,7 +227,7 @@ describe("GitService", () => {
 				].join("\n"),
 			);
 
-			const result = gitService.findWorktreeByBranch(
+			const result = await gitService.findWorktreeByBranch(
 				"nonexistent-branch",
 				"/home/user/repo",
 			);
@@ -205,10 +235,10 @@ describe("GitService", () => {
 			expect(result).toBeNull();
 		});
 
-		it("handles empty output gracefully", () => {
-			mockExecSync.mockReturnValue("");
+		it("handles empty output gracefully", async () => {
+			mockGit.mockReturnValue("");
 
-			const result = gitService.findWorktreeByBranch(
+			const result = await gitService.findWorktreeByBranch(
 				"some-branch",
 				"/home/user/repo",
 			);
@@ -216,8 +246,8 @@ describe("GitService", () => {
 			expect(result).toBeNull();
 		});
 
-		it("handles bare worktree entries (no branch line)", () => {
-			mockExecSync.mockReturnValue(
+		it("handles bare worktree entries (no branch line)", async () => {
+			mockGit.mockReturnValue(
 				[
 					"worktree /home/user/repo",
 					"HEAD abc123def456",
@@ -230,7 +260,7 @@ describe("GitService", () => {
 				].join("\n"),
 			);
 
-			const result = gitService.findWorktreeByBranch(
+			const result = await gitService.findWorktreeByBranch(
 				"my-feature",
 				"/home/user/repo",
 			);
@@ -238,12 +268,12 @@ describe("GitService", () => {
 			expect(result).toBe("/home/user/.cyrus/worktrees/ENG-97");
 		});
 
-		it("returns null when git command fails", () => {
-			mockExecSync.mockImplementation(() => {
+		it("returns null when git command fails", async () => {
+			mockGit.mockImplementation(() => {
 				throw new Error("not a git repository");
 			});
 
-			const result = gitService.findWorktreeByBranch(
+			const result = await gitService.findWorktreeByBranch(
 				"some-branch",
 				"/not/a/repo",
 			);
@@ -251,8 +281,8 @@ describe("GitService", () => {
 			expect(result).toBeNull();
 		});
 
-		it("handles detached HEAD entries (no branch line)", () => {
-			mockExecSync.mockReturnValue(
+		it("handles detached HEAD entries (no branch line)", async () => {
+			mockGit.mockReturnValue(
 				[
 					"worktree /home/user/detached",
 					"HEAD abc123def456",
@@ -261,7 +291,7 @@ describe("GitService", () => {
 				].join("\n"),
 			);
 
-			const result = gitService.findWorktreeByBranch(
+			const result = await gitService.findWorktreeByBranch(
 				"some-branch",
 				"/home/user/repo",
 			);
@@ -285,8 +315,8 @@ describe("GitService", () => {
 			};
 
 		const installRevParseMock = () => {
-			mockExecSync.mockImplementation((cmd: any, opts: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[], opts: any) => {
+				const cmdStr = args.join(" ");
 				const cwd = String(opts?.cwd ?? "");
 				const entry = metadataByCwd[cwd];
 				if (!entry) {
@@ -299,10 +329,10 @@ describe("GitService", () => {
 			});
 		};
 
-		it("collects metadata dirs from every sub-worktree in a multi-repo workspace", () => {
+		it("collects metadata dirs from every sub-worktree in a multi-repo workspace", async () => {
 			installRevParseMock();
 
-			const result = gitService.getGitMetadataDirectoriesForWorkspace({
+			const result = await gitService.getGitMetadataDirectoriesForWorkspace({
 				// Parent container is NOT a git repo (mkdirSync'd directory).
 				path: "/ws/ENG-1",
 				isGitWorktree: true,
@@ -322,9 +352,9 @@ describe("GitService", () => {
 			);
 		});
 
-		it("resolves from workspace.path for single-repo workspaces", () => {
-			mockExecSync.mockImplementation((cmd: any, opts: any) => {
-				const cmdStr = String(cmd);
+		it("resolves from workspace.path for single-repo workspaces", async () => {
+			mockGit.mockImplementation((args: string[], opts: any) => {
+				const cmdStr = args.join(" ");
 				if (String(opts?.cwd) !== "/ws/ENG-2") {
 					throw new Error("not a git repository");
 				}
@@ -334,7 +364,7 @@ describe("GitService", () => {
 				return "";
 			});
 
-			const result = gitService.getGitMetadataDirectoriesForWorkspace({
+			const result = await gitService.getGitMetadataDirectoriesForWorkspace({
 				path: "/ws/ENG-2",
 				isGitWorktree: true,
 			});
@@ -391,8 +421,8 @@ describe("GitService", () => {
 			const repository = makeRepository();
 
 			let callCount = 0;
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (cmdStr === "git rev-parse --git-dir") {
 					return Buffer.from(".git\n");
 				}
@@ -412,7 +442,7 @@ describe("GitService", () => {
 				}
 				if (
 					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-97-fix-shader"',
+						"git rev-parse --verify cyrustester/eng-97-fix-shader",
 					)
 				) {
 					// Branch exists
@@ -434,8 +464,8 @@ describe("GitService", () => {
 			const issue = makeIssue();
 			const repository = makeRepository();
 
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (cmdStr === "git rev-parse --git-dir") {
 					return Buffer.from(".git\n");
 				}
@@ -445,7 +475,7 @@ describe("GitService", () => {
 				}
 				if (
 					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-97-fix-shader"',
+						"git rev-parse --verify cyrustester/eng-97-fix-shader",
 					)
 				) {
 					// Branch exists
@@ -482,8 +512,8 @@ describe("GitService", () => {
 			const issue = makeIssue();
 			const repository = makeRepository();
 
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (cmdStr === "git rev-parse --git-dir") {
 					return Buffer.from(".git\n");
 				}
@@ -492,7 +522,7 @@ describe("GitService", () => {
 				}
 				if (
 					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-97-fix-shader"',
+						"git rev-parse --verify cyrustester/eng-97-fix-shader",
 					)
 				) {
 					return Buffer.from("abc123\n");
@@ -515,8 +545,8 @@ describe("GitService", () => {
 
 	describe("createGitWorktree - repo setup hook discovery", () => {
 		const setupSuccessfulWorktreeCreate = () => {
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (cmdStr === "git rev-parse --git-dir") {
 					return Buffer.from(".git\n");
 				}
@@ -525,7 +555,7 @@ describe("GitService", () => {
 				}
 				if (
 					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-97-fix-shader"',
+						"git rev-parse --verify cyrustester/eng-97-fix-shader",
 					)
 				) {
 					throw new Error("branch not found");
@@ -805,13 +835,99 @@ describe("GitService", () => {
 		});
 	});
 
+	describe("createGitWorktree - non-blocking git", () => {
+		it("lets other tasks run while a slow git fetch is pending", async () => {
+			const issue = makeIssue();
+			const repository = makeRepository();
+			mockExistsSync.mockReturnValue(false);
+
+			// Hold `git fetch` open until the test releases it; every other git
+			// command completes normally.
+			let releaseFetch!: () => void;
+			const fetchStarted = new Promise<void>((resolveStarted) => {
+				mockExecFile.mockImplementation(((
+					_file: string,
+					args: string[],
+					_opts: any,
+					callback: (
+						error: Error | null,
+						stdout: string,
+						stderr: string,
+					) => void,
+				) => {
+					if (args[0] === "fetch") {
+						resolveStarted();
+						releaseFetch = () => callback(null, "", "");
+						return {} as any;
+					}
+					setImmediate(() => {
+						if (args[0] === "rev-parse" && args[1] === "--verify") {
+							callback(new Error("not found"), "", "");
+						} else if (args[0] === "ls-remote") {
+							callback(null, "abc123\trefs/heads/main\n", "");
+						} else {
+							callback(null, "", "");
+						}
+					});
+					return {} as any;
+				}) as any);
+			});
+
+			let worktreeDone = false;
+			const worktreePromise = gitService
+				.createGitWorktree(issue, [repository])
+				.then((workspace) => {
+					worktreeDone = true;
+					return workspace;
+				});
+
+			await fetchStarted;
+
+			// Another task (e.g. a webhook handler) gets to run while fetch is pending.
+			let otherTaskRan = false;
+			await new Promise<void>((resolve) =>
+				setTimeout(() => {
+					otherTaskRan = true;
+					resolve();
+				}, 10),
+			);
+			expect(otherTaskRan).toBe(true);
+			expect(worktreeDone).toBe(false);
+
+			releaseFetch();
+			const workspace = await worktreePromise;
+
+			expect(workspace.isGitWorktree).toBe(true);
+			expect(mockExecFile).toHaveBeenCalledWith(
+				"git",
+				[
+					"worktree",
+					"add",
+					"--track",
+					"-b",
+					"cyrustester/eng-97-fix-shader",
+					"/home/user/.cyrus/worktrees/ENG-97",
+					"origin/main",
+				],
+				expect.objectContaining({ cwd: "/home/user/repo" }),
+				expect.any(Function),
+			);
+			// No git command ran synchronously on the worktree creation path.
+			expect(
+				mockExecSync.mock.calls.some(([command]) =>
+					String(command).startsWith("git "),
+				),
+			).toBe(false);
+		});
+	});
+
 	describe("createGitWorktree - stale worktree detection", () => {
 		it("prunes and recreates worktree when git lists it but directory has no .git file", async () => {
 			const issue = makeIssue();
 			const repository = makeRepository();
 
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (cmdStr === "git rev-parse --git-dir") {
 					return Buffer.from(".git\n");
 				}
@@ -824,7 +940,7 @@ describe("GitService", () => {
 				}
 				if (
 					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-97-fix-shader"',
+						"git rev-parse --verify cyrustester/eng-97-fix-shader",
 					)
 				) {
 					throw new Error("not found");
@@ -856,18 +972,18 @@ describe("GitService", () => {
 				expect.stringContaining("Stale worktree entry found"),
 			);
 			// Should have run git worktree prune
-			expect(mockExecSync).toHaveBeenCalledWith("git worktree prune", {
-				cwd: "/home/user/repo",
-				stdio: "pipe",
-			});
+			expect(mockGit).toHaveBeenCalledWith(
+				["worktree", "prune"],
+				expect.objectContaining({ cwd: "/home/user/repo" }),
+			);
 		});
 
 		it("does not match substring paths in worktree list", async () => {
 			const issue = makeIssue({ identifier: "CYSV-56" });
 			const repository = makeRepository();
 
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (cmdStr === "git rev-parse --git-dir") {
 					return Buffer.from(".git\n");
 				}
@@ -877,7 +993,7 @@ describe("GitService", () => {
 				}
 				if (
 					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-97-fix-shader"',
+						"git rev-parse --verify cyrustester/eng-97-fix-shader",
 					)
 				) {
 					throw new Error("not found");
@@ -948,10 +1064,14 @@ describe("GitService", () => {
 			await gitService.deleteWorktree("DEF-123");
 
 			// Should run git worktree remove with cwd set to the main repo
-			expect(mockExecSync).toHaveBeenCalledWith(
-				'git worktree remove --force "/home/user/.cyrus/worktrees/DEF-123"',
+			expect(mockGit).toHaveBeenCalledWith(
+				[
+					"worktree",
+					"remove",
+					"--force",
+					"/home/user/.cyrus/worktrees/DEF-123",
+				],
 				expect.objectContaining({
-					stdio: "pipe",
 					cwd: "/home/user/repos/my-repo",
 				}),
 			);
@@ -1012,17 +1132,25 @@ describe("GitService", () => {
 			await gitService.deleteWorktree("DEF-123");
 
 			// Should run git worktree remove for both subdirectories with correct cwd
-			expect(mockExecSync).toHaveBeenCalledWith(
-				'git worktree remove --force "/home/user/.cyrus/worktrees/DEF-123/repo-a"',
+			expect(mockGit).toHaveBeenCalledWith(
+				[
+					"worktree",
+					"remove",
+					"--force",
+					"/home/user/.cyrus/worktrees/DEF-123/repo-a",
+				],
 				expect.objectContaining({
-					stdio: "pipe",
 					cwd: "/home/user/repos/repo-a",
 				}),
 			);
-			expect(mockExecSync).toHaveBeenCalledWith(
-				'git worktree remove --force "/home/user/.cyrus/worktrees/DEF-123/repo-b"',
+			expect(mockGit).toHaveBeenCalledWith(
+				[
+					"worktree",
+					"remove",
+					"--force",
+					"/home/user/.cyrus/worktrees/DEF-123/repo-b",
+				],
 				expect.objectContaining({
-					stdio: "pipe",
 					cwd: "/home/user/repos/repo-b",
 				}),
 			);
@@ -1059,7 +1187,7 @@ describe("GitService", () => {
 				return "";
 			});
 
-			mockExecSync.mockImplementation(() => {
+			mockGit.mockImplementation(() => {
 				throw new Error("git worktree remove failed");
 			});
 
@@ -1088,7 +1216,7 @@ describe("GitService", () => {
 			await gitService.deleteWorktree("DEF-123");
 
 			// Should not call git worktree remove
-			expect(mockExecSync).not.toHaveBeenCalled();
+			expect(mockGit).not.toHaveBeenCalled();
 
 			// Should still delete the directory
 			expect(mockRmSync).toHaveBeenCalledWith(
@@ -1178,11 +1306,8 @@ describe("GitService", () => {
 						"cyrus-teardown.sh",
 					),
 			);
-			const removeOrder = mockExecSync.mock.invocationCallOrder.find(
-				(_, index) =>
-					String(mockExecSync.mock.calls[index]?.[0]).includes(
-						"worktree remove",
-					),
+			const removeOrder = mockGit.mock.invocationCallOrder.find((_, index) =>
+				mockGit.mock.calls[index]?.[0].join(" ").includes("worktree remove"),
 			);
 			expect(teardownOrder).toBeDefined();
 			expect(removeOrder).toBeDefined();
@@ -1642,8 +1767,8 @@ describe("GitService", () => {
 			});
 
 			// Mock git commands for both repos
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (cmdStr === "git rev-parse --git-dir") {
 					return Buffer.from(".git\n");
 				}
@@ -1694,8 +1819,8 @@ describe("GitService", () => {
 				workspaceBaseDir: "/other/base",
 			});
 
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (cmdStr === "git rev-parse --git-dir") {
 					return Buffer.from(".git\n");
 				}
@@ -1736,8 +1861,8 @@ describe("GitService", () => {
 				repositoryPath: "/home/user/does-not-exist",
 			});
 
-			mockExecSync.mockImplementation((cmd: any, opts: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[], opts: any) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (cmdStr === "git rev-parse --git-dir") {
 					// Second repo is not a git repo
 					if (opts?.cwd === "/home/user/does-not-exist") {
@@ -1799,11 +1924,11 @@ describe("GitService", () => {
 			const repository = makeRepository();
 
 			// Mock branchExists to return true for parent branch
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (
 					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-96-parent-issue"',
+						"git rev-parse --verify cyrustester/eng-96-parent-issue",
 					)
 				) {
 					return Buffer.from("abc123\n");
@@ -1848,12 +1973,10 @@ describe("GitService", () => {
 			const repository = makeRepository();
 
 			// Mock branchExists to return true for blocking branch
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (
-					cmdStr.includes(
-						'git rev-parse --verify "cyrustester/eng-95-blocking"',
-					)
+					cmdStr.includes("git rev-parse --verify cyrustester/eng-95-blocking")
 				) {
 					return Buffer.from("abc123\n");
 				}
@@ -1900,10 +2023,10 @@ describe("GitService", () => {
 			const repository = makeRepository();
 
 			// Mock branchExists: blocking branch doesn't exist, parent does
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
 				if (
-					cmdStr.includes('git rev-parse --verify "cyrustester/eng-96-parent"')
+					cmdStr.includes("git rev-parse --verify cyrustester/eng-96-parent")
 				) {
 					return Buffer.from("abc123\n");
 				}
@@ -1962,9 +2085,9 @@ describe("GitService", () => {
 				},
 			});
 
-			mockExecSync.mockImplementation((cmd: any) => {
-				const cmdStr = String(cmd);
-				if (cmdStr.includes('git rev-parse --verify "eng-95-branch"')) {
+			mockGit.mockImplementation((args: string[]) => {
+				const cmdStr = ["git", ...args].join(" ");
+				if (cmdStr.includes("git rev-parse --verify eng-95-branch")) {
 					return Buffer.from("abc123\n");
 				}
 				throw new Error("not found");

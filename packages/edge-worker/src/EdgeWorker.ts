@@ -319,6 +319,14 @@ export class EdgeWorker extends EventEmitter {
 	 * Key format: `${createdAt}:${issueId}`
 	 */
 	private processedIssueUpdateKeys = new Set<string>();
+	/**
+	 * Agent session ids whose `created` webhook is being (or has been) handled.
+	 * Linear redelivers an AgentSessionEvent `created` webhook it waited on for
+	 * too long (~60s later), so without this a slow worktree setup could start
+	 * a second run on the same session. Ids are registered before any async
+	 * work so redeliveries arriving mid-setup are dropped too. Bounded.
+	 */
+	private handledAgentSessionCreatedIds = new Set<string>();
 	/** Bounded review-level deduplication, including concurrent and queued suggestions. */
 	private processedGitHubSuggestionKeys = new Set<string>();
 
@@ -4779,7 +4787,9 @@ ${taskSection}`;
 			...new Set([
 				attachmentsDir,
 				...allRepoPaths,
-				...this.gitService.getGitMetadataDirectoriesForWorkspace(workspace),
+				...(await this.gitService.getGitMetadataDirectoriesForWorkspace(
+					workspace,
+				)),
 			]),
 		];
 
@@ -4811,6 +4821,40 @@ ${taskSection}`;
 	 * @param repos All available repositories for routing
 	 */
 	private async handleAgentSessionCreatedWebhook(
+		webhook: AgentSessionCreatedWebhook,
+		repos: RepositoryConfig[],
+	): Promise<void> {
+		const agentSessionId = webhook.agentSession?.id;
+		if (agentSessionId) {
+			// Register synchronously (before any await) so a redelivery that
+			// arrives while this one is still routing/setting up is dropped.
+			if (this.handledAgentSessionCreatedIds.has(agentSessionId)) {
+				this.logger.info(
+					`Ignoring duplicate agent session created webhook for session ${agentSessionId} (already handled)`,
+				);
+				return;
+			}
+			this.handledAgentSessionCreatedIds.add(agentSessionId);
+			if (this.handledAgentSessionCreatedIds.size > 1000) {
+				const ids = [...this.handledAgentSessionCreatedIds];
+				for (const id of ids.slice(0, 500)) {
+					this.handledAgentSessionCreatedIds.delete(id);
+				}
+			}
+		}
+
+		try {
+			await this.handleAgentSessionCreatedWebhookOnce(webhook, repos);
+		} catch (error) {
+			// Let a later redelivery retry if handling failed outright.
+			if (agentSessionId) {
+				this.handledAgentSessionCreatedIds.delete(agentSessionId);
+			}
+			throw error;
+		}
+	}
+
+	private async handleAgentSessionCreatedWebhookOnce(
 		webhook: AgentSessionCreatedWebhook,
 		repos: RepositoryConfig[],
 	): Promise<void> {
@@ -8025,9 +8069,9 @@ ${input.userComment}
 				attachmentsDir,
 				repository.repositoryPath,
 				...additionalAllowedDirectories,
-				...this.gitService.getGitMetadataDirectoriesForWorkspace(
+				...(await this.gitService.getGitMetadataDirectoriesForWorkspace(
 					session.workspace,
-				),
+				)),
 			]),
 		];
 
