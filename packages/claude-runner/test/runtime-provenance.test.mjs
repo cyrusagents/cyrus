@@ -51,15 +51,15 @@ const expectedProvenance = () => ({
 		subscriptionType: "max",
 	},
 	installed: {
-		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.332" },
-		apiSdk: { name: "@anthropic-ai/sdk", version: "1.14.0" },
+		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.333" },
+		apiSdk: { name: "@anthropic-ai/sdk", version: "1.15.0" },
 		core: { name: "cyrus-core", version: "0.2.87-test.0" },
 		native: {
-			claudeCodeVersion: "2.1.332",
+			claudeCodeVersion: "2.1.333",
 			executableSha256:
 				"5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f",
 			name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
-			version: "0.3.332",
+			version: "0.3.333",
 		},
 		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.0" },
 	},
