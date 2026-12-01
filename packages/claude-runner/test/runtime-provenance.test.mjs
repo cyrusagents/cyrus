@@ -3,7 +3,7 @@ import { validateRuntimeProvenance } from "../../../scripts/verify-runner-proven
 
 const treeSha256 = "a".repeat(64);
 const commit = "b".repeat(40);
-const featureCommit = "9907a189936885ab134f2d1abd566df51c08fd2a";
+const featureCommit = "cdc4b06e0952f3b927ad121f037c455a1203e868";
 const prHead = "c".repeat(40);
 const testRelease = {
 	channel: "test",

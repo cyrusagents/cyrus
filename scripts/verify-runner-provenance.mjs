@@ -48,7 +48,7 @@ const REQUIRED_PROVENANCE = {
 		runner: ["cyrus-claude-runner", "0.2.87-test.1"],
 	},
 	source: {
-		featureCommit: "9907a189936885ab134f2d1abd566df51c08fd2a",
+		featureCommit: "cdc4b06e0952f3b927ad121f037c455a1203e868",
 		pullRequest: 1638,
 		repository: "cyrusagents/cyrus",
 	},
