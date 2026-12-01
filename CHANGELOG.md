@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- Skills from enabled Claude Code plugins (`CYRUS_ENABLE_USER_PLUGIN_SKILLS=1`) and from Cyrus's own skill plugins can now open the docs, references and scripts shipped in their plugin folder. Before, those reads were blocked by the home-directory read restriction, so any skill that relied on its own supporting files failed.
+- Skills from enabled Claude Code plugins (`CYRUS_ENABLE_USER_PLUGIN_SKILLS=1`) and from Cyrus's own skill plugins can now open the docs, references and scripts shipped in their plugin folder. Before, those reads were blocked by the home-directory read restriction, so any skill that relied on its own supporting files failed. ([#1636](https://github.com/cyrusagents/cyrus/pull/1636))
 
 ## [0.2.86] - 2026-11-25
 
