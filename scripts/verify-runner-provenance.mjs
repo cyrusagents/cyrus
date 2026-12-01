@@ -15,7 +15,7 @@ import { dirname, join, relative, resolve } from "node:path";
 
 const HEX_SHA256 = /^[a-f0-9]{64}$/;
 const FULL_GIT_SHA = /^[a-f0-9]{40}$/;
-const REQUIRED_PROVENANCE = {
+export const REQUIRED_PROVENANCE = {
 	configuration: {
 		configDir: "/Users/agentops",
 		sandbox: {
@@ -40,15 +40,15 @@ const REQUIRED_PROVENANCE = {
 	installed: {
 		agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.333"],
 		apiSdk: ["@anthropic-ai/sdk", "1.15.0"],
-		core: ["cyrus-core", "0.2.87-test.1"],
+		core: ["cyrus-core", "0.2.87-test.2"],
 		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.333"],
 		nativeClaudeCodeVersion: "2.1.333",
 		nativeExecutableSha256:
 			"f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12",
-		runner: ["cyrus-claude-runner", "0.2.87-test.1"],
+		runner: ["cyrus-claude-runner", "0.2.87-test.2"],
 	},
 	source: {
-		featureCommit: "cdc4b06e0952f3b927ad121f037c455a1203e868",
+		featureCommit: "723abf126c289bc7f257ff7344c2600fc9146ccf",
 		pullRequest: 1638,
 		repository: "cyrusagents/cyrus",
 	},
@@ -57,7 +57,7 @@ const REQUIRED_TEST_RELEASE = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
-	version: "0.2.87-test.1",
+	version: "0.2.87-test.2",
 };
 
 function run(command, args, options = {}) {

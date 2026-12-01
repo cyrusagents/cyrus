@@ -32,6 +32,7 @@ import {
 import dotenv from "dotenv";
 import { ClaudeMessageFormatter, type IMessageFormatter } from "./formatter.js";
 import { buildHomeDirectoryDisallowedTools } from "./home-directory-restrictions.js";
+import { resolveMcpServersDelivery } from "./mcp-delivery.js";
 import {
 	checkLinuxSandboxRequirements,
 	logSandboxRequirementFailures,
@@ -170,9 +171,6 @@ function buildSanitizedQueryOptions(
 	if (o.mcpServers && typeof o.mcpServers === "object") {
 		out.mcpServerNames = Object.keys(o.mcpServers as object);
 	}
-	if (typeof o.mcpServersDelivery === "string") {
-		out.mcpServersDelivery = o.mcpServersDelivery;
-	}
 
 	// Settings overrides — only the small handful we currently set. These are
 	// path/identifier values, not secrets, and surfacing them helps verify
@@ -204,6 +202,9 @@ function buildSanitizedQueryOptions(
 		typeof o.pathToClaudeCodeExecutable === "string";
 	out.hasSpawnClaudeCodeProcess =
 		typeof o.spawnClaudeCodeProcess === "function";
+	if (typeof o.mcpServersDelivery === "string") {
+		out.mcpServersDelivery = o.mcpServersDelivery;
+	}
 
 	return out;
 }
@@ -671,22 +672,26 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 			}
 
 			const pathToClaudeCodeExecutable = this.config.pathToClaudeCodeExecutable;
-			const hasExternalMcpServers = Object.keys(mcpServers).length > 0;
-			const usesCustomClaudeCodeProcess = Boolean(
-				pathToClaudeCodeExecutable || this.config.spawnClaudeCodeProcess,
-			);
-			const mcpServersDelivery =
-				this.config.mcpServersDelivery ??
-				(usesCustomClaudeCodeProcess ? "argv" : undefined);
-			if (
-				hasExternalMcpServers &&
-				usesCustomClaudeCodeProcess &&
-				this.config.mcpServersDelivery === undefined
-			) {
-				this.logger.warn(
-					"Using argv MCP delivery for a custom Claude Code process so versions older than 2.1.326 remain compatible. MCP server env and headers may be visible in the process list; set mcpServersDelivery to initialize only when the custom runtime is 2.1.326 or newer.",
-				);
+
+			// SDK 0.3.333 delivers external MCP servers over stdin
+			// ("initialize") by default, which Claude Code < 2.1.326 cannot
+			// read. Resolve a bounded policy so custom executables / spawn
+			// overrides keep working and unsupported explicit choices fail
+			// clearly before the subprocess starts.
+			const mcpDelivery = resolveMcpServersDelivery({
+				configured: this.config.mcpServersDelivery,
+				mcpServers,
+				pathToClaudeCodeExecutable,
+				hasSpawnOverride: !!this.config.spawnClaudeCodeProcess,
+			});
+			if (mcpDelivery.warning) {
+				this.logger.warn(mcpDelivery.warning);
 			}
+			this.logger.event("claude_mcp_delivery", {
+				delivery: mcpDelivery.delivery,
+				runtime: mcpDelivery.runtime,
+				executableVersion: mcpDelivery.executableVersion,
+			});
 
 			// On Linux, setting CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 causes the SDK
 			// to run tool invocations under a bubblewrap-backed sandbox. If the
@@ -798,9 +803,10 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 							autoMemoryDirectory: this.config.autoMemoryDirectory,
 						},
 					}),
-					...(hasExternalMcpServers && { mcpServers }),
-					...(hasExternalMcpServers &&
-						mcpServersDelivery && { mcpServersDelivery }),
+					...(Object.keys(mcpServers).length > 0 && { mcpServers }),
+					...(mcpDelivery.delivery && {
+						mcpServersDelivery: mcpDelivery.delivery,
+					}),
 					// Only use MCP servers we explicitly pass via `mcpConfig` /
 					// `mcpServers` by default. Operators may opt out to let Claude
 					// Code also load project/user settings, plugins, and authenticated

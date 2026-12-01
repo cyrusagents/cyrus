@@ -1,16 +1,23 @@
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { validateRuntimeProvenance } from "../../../scripts/verify-runner-provenance.mjs";
+import {
+	REQUIRED_PROVENANCE,
+	sha256File,
+	validateRuntimeProvenance,
+} from "../../../scripts/verify-runner-provenance.mjs";
 
 const treeSha256 = "a".repeat(64);
 const commit = "b".repeat(40);
-const featureCommit = "cdc4b06e0952f3b927ad121f037c455a1203e868";
+const featureCommit = "723abf126c289bc7f257ff7344c2600fc9146ccf";
 const prHead = "c".repeat(40);
 const testRelease = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
 	sourceSha: commit,
-	version: "0.2.87-test.1",
+	version: "0.2.87-test.2",
 };
 const expectedProvenance = () => ({
 	artifacts: {
@@ -18,12 +25,12 @@ const expectedProvenance = () => ({
 			sha256: "d".repeat(64),
 		},
 		core: {
-			path: "packages/cyrus-core-0.2.87-test.1.tgz",
+			path: "packages/cyrus-core-0.2.87-test.2.tgz",
 			sha256: "e".repeat(64),
 			treeSha256,
 		},
 		runner: {
-			path: "packages/cyrus-claude-runner-0.2.87-test.1.tgz",
+			path: "packages/cyrus-claude-runner-0.2.87-test.2.tgz",
 			sha256: "f".repeat(64),
 			treeSha256,
 		},
@@ -53,7 +60,7 @@ const expectedProvenance = () => ({
 	installed: {
 		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.333" },
 		apiSdk: { name: "@anthropic-ai/sdk", version: "1.15.0" },
-		core: { name: "cyrus-core", version: "0.2.87-test.1" },
+		core: { name: "cyrus-core", version: "0.2.87-test.2" },
 		native: {
 			claudeCodeVersion: "2.1.333",
 			executableSha256:
@@ -61,7 +68,7 @@ const expectedProvenance = () => ({
 			name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
 			version: "0.3.333",
 		},
-		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.1" },
+		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.2" },
 	},
 	schemaVersion: 1,
 	source: {
@@ -177,3 +184,57 @@ test("rejects a provenance record that names a different account", () => {
 		validateRuntimeProvenance(expected, observedProvenance(expected)),
 	).toThrow(/intended Claude account/);
 });
+
+// The fixture tests above reuse the REQUIRED_PROVENANCE constants, so they
+// cannot catch a stale constant. Bind the pinned native package, Claude Code
+// version, and executable digest to the artifact pnpm actually installed.
+const [nativeName, nativeVersion] = REQUIRED_PROVENANCE.installed.native;
+const nativeRoot = (() => {
+	const sdkLink = join(
+		dirname(fileURLToPath(import.meta.url)),
+		"../node_modules/@anthropic-ai/claude-agent-sdk",
+	);
+	if (!existsSync(sdkLink)) return undefined;
+	// The native package is an optional dependency of the SDK, so it lives
+	// beside the SDK inside the pnpm virtual store.
+	const candidate = join(
+		realpathSync(sdkLink),
+		"..",
+		...nativeName.split("/").slice(1),
+	);
+	return existsSync(join(candidate, "package.json")) ? candidate : undefined;
+})();
+
+test("pins the agent SDK version the workspace installs", () => {
+	const sdkRoot = realpathSync(
+		join(
+			dirname(fileURLToPath(import.meta.url)),
+			"../node_modules/@anthropic-ai/claude-agent-sdk",
+		),
+	);
+	const manifest = JSON.parse(
+		readFileSync(join(sdkRoot, "package.json"), "utf8"),
+	);
+	expect([manifest.name, manifest.version]).toEqual(
+		REQUIRED_PROVENANCE.installed.agentSdk,
+	);
+	expect(manifest.claudeCodeVersion).toBe(
+		REQUIRED_PROVENANCE.installed.nativeClaudeCodeVersion,
+	);
+});
+
+test.skipIf(!nativeRoot)(
+	"pins the digest of the installed native Claude Code executable",
+	() => {
+		const manifest = JSON.parse(
+			readFileSync(join(nativeRoot, "package.json"), "utf8"),
+		);
+		expect([manifest.name, manifest.version]).toEqual([
+			nativeName,
+			nativeVersion,
+		]);
+		expect(sha256File(join(nativeRoot, "claude"))).toBe(
+			REQUIRED_PROVENANCE.installed.nativeExecutableSha256,
+		);
+	},
+);

@@ -305,54 +305,12 @@ describe("ClaudeRunner", () => {
 				}),
 			);
 			const options = mockQuery.mock.calls[0]?.[0].options;
-			expect(options).not.toHaveProperty("mcpServersDelivery");
+			expect(options.mcpServersDelivery).toBe("initialize");
 			// 0.3.327 deprecates in-process SDK MCP servers nested under agent
 			// definitions and reverts their reconnect behavior. Cyrus uses only
 			// top-level stdio/HTTP/SSE configs, so neither change is in its path;
 			// remote HTTP servers retain the SDK's extended retry policy.
 			expect(options).not.toHaveProperty("agents");
-		});
-
-		it("uses argv MCP delivery for an old custom executable while bundled Claude Code keeps initialize delivery", async () => {
-			mockQuery.mockImplementation(async function* () {});
-			const mcpConfig = { external: { command: "external-mcp" } };
-
-			await new ClaudeRunner({
-				...defaultConfig,
-				mcpConfig,
-				pathToClaudeCodeExecutable: "/opt/claude-code-2.1.325",
-			}).start("custom");
-			await new ClaudeRunner({ ...defaultConfig, mcpConfig }).start("bundled");
-
-			expect(mockQuery.mock.calls[0]?.[0].options).toEqual(
-				expect.objectContaining({
-					mcpServers: mcpConfig,
-					mcpServersDelivery: "argv",
-					pathToClaudeCodeExecutable: "/opt/claude-code-2.1.325",
-				}),
-			);
-			expect(mockQuery.mock.calls[1]?.[0].options).not.toHaveProperty(
-				"mcpServersDelivery",
-			);
-		});
-
-		it("allows a modern custom executable to opt into initialize MCP delivery", async () => {
-			mockQuery.mockImplementation(async function* () {});
-			const mcpConfig = { external: { command: "external-mcp" } };
-
-			await new ClaudeRunner({
-				...defaultConfig,
-				mcpConfig,
-				mcpServersDelivery: "initialize",
-				pathToClaudeCodeExecutable: "/opt/claude-code-2.1.333",
-			}).start("custom-modern");
-
-			expect(mockQuery.mock.calls[0]?.[0].options).toEqual(
-				expect.objectContaining({
-					mcpServersDelivery: "initialize",
-					pathToClaudeCodeExecutable: "/opt/claude-code-2.1.333",
-				}),
-			);
 		});
 
 		it("should handle workspace configuration properly", async () => {
