@@ -1,4 +1,4 @@
-import { execSync, spawn } from "node:child_process";
+import { execFile, execSync, spawn } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -50,6 +50,43 @@ export interface DeleteWorktreeOptions {
 	 * In multi-repo layouts, it is `<workspace>/<repository.name>/`.
 	 */
 	repositories?: RepositoryConfig[];
+}
+
+/** Max stdout/stderr buffered from a single git command. */
+const GIT_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Run a git command asynchronously without a shell.
+ *
+ * Uses `execFile` with an argument array so the Node event loop stays free
+ * while git runs (a slow `git fetch` must not block webhook handling) and so
+ * branch names / paths are never interpreted by a shell. Resolves with stdout;
+ * rejects with the `execFile` error, whose message includes git's stderr.
+ */
+export function runGit(
+	args: string[],
+	options: { cwd: string; timeout?: number },
+): Promise<string> {
+	return new Promise((resolve, reject) => {
+		execFile(
+			"git",
+			args,
+			{
+				cwd: options.cwd,
+				encoding: "utf8",
+				timeout: options.timeout,
+				maxBuffer: GIT_MAX_BUFFER_BYTES,
+				windowsHide: true,
+			},
+			(error, stdout) => {
+				if (error) {
+					reject(error);
+					return;
+				}
+				resolve(String(stdout ?? ""));
+			},
+		);
+	});
 }
 
 /** Timeout for repo setup scripts (cyrus-setup.*). */
@@ -228,23 +265,17 @@ export class GitService {
 	async branchExists(branchName: string, repoPath: string): Promise<boolean> {
 		try {
 			// Check if branch exists locally
-			execSync(`git rev-parse --verify "${branchName}"`, {
-				cwd: repoPath,
-				stdio: "pipe",
-			});
+			await runGit(["rev-parse", "--verify", branchName], { cwd: repoPath });
 			return true;
 		} catch {
 			// Branch doesn't exist locally, check remote
 			try {
-				const remoteOutput = execSync(
-					`git ls-remote --heads origin "${branchName}"`,
-					{
-						cwd: repoPath,
-						stdio: "pipe",
-					},
+				const remoteOutput = await runGit(
+					["ls-remote", "--heads", "origin", branchName],
+					{ cwd: repoPath },
 				);
 				// Check if output is non-empty (branch actually exists on remote)
-				return remoteOutput && remoteOutput.toString().trim().length > 0;
+				return remoteOutput.trim().length > 0;
 			} catch {
 				return false;
 			}
@@ -274,29 +305,29 @@ export class GitService {
 	 * This includes linked worktree metadata paths (for example
 	 * `.git/worktrees/<name>/FETCH_HEAD`) that must be writable by sandboxes.
 	 */
-	public getGitMetadataDirectories(workingDirectory: string): string[] {
+	public async getGitMetadataDirectories(
+		workingDirectory: string,
+	): Promise<string[]> {
 		const resolvedDirectories = new Set<string>();
-		const revParse = (
+		const revParse = async (
 			flag: "--git-dir" | "--git-common-dir",
-		): string | null => {
+		): Promise<string | null> => {
 			try {
-				const output = execSync(`git rev-parse ${flag}`, {
-					cwd: workingDirectory,
-					encoding: "utf8",
-					stdio: "pipe",
-				}).trim();
+				const output = (
+					await runGit(["rev-parse", flag], { cwd: workingDirectory })
+				).trim();
 				return output ? pathResolve(workingDirectory, output) : null;
 			} catch {
 				return null;
 			}
 		};
 
-		const gitDir = revParse("--git-dir");
+		const gitDir = await revParse("--git-dir");
 		if (gitDir) {
 			resolvedDirectories.add(gitDir);
 		}
 
-		const gitCommonDir = revParse("--git-common-dir");
+		const gitCommonDir = await revParse("--git-common-dir");
 		if (gitCommonDir) {
 			resolvedDirectories.add(gitCommonDir);
 		}
@@ -317,7 +348,9 @@ export class GitService {
 	 * resolving only from the container would miss them entirely, breaking
 	 * `git add`/`git merge`/etc. with "Operation not permitted".
 	 */
-	public getGitMetadataDirectoriesForWorkspace(workspace: Workspace): string[] {
+	public async getGitMetadataDirectoriesForWorkspace(
+		workspace: Workspace,
+	): Promise<string[]> {
 		const candidateWorkingDirs = new Set<string>([
 			workspace.path,
 			...Object.values(workspace.repoPaths ?? {}),
@@ -325,7 +358,9 @@ export class GitService {
 
 		const resolvedDirectories = new Set<string>();
 		for (const workingDir of candidateWorkingDirs) {
-			for (const metadataDir of this.getGitMetadataDirectories(workingDir)) {
+			for (const metadataDir of await this.getGitMetadataDirectories(
+				workingDir,
+			)) {
 				resolvedDirectories.add(metadataDir);
 			}
 		}
@@ -338,11 +373,13 @@ export class GitService {
 	 * Parses `git worktree list --porcelain` output and returns the worktree path
 	 * if a worktree is found with the given branch checked out, or null otherwise.
 	 */
-	findWorktreeByBranch(branchName: string, repoPath: string): string | null {
+	async findWorktreeByBranch(
+		branchName: string,
+		repoPath: string,
+	): Promise<string | null> {
 		try {
-			const output = execSync("git worktree list --porcelain", {
+			const output = await runGit(["worktree", "list", "--porcelain"], {
 				cwd: repoPath,
-				encoding: "utf-8",
 			});
 
 			const blocks = output.split("\n\n");
@@ -712,9 +749,8 @@ export class GitService {
 		try {
 			// Verify this is a git repository
 			try {
-				execSync("git rev-parse --git-dir", {
+				await runGit(["rev-parse", "--git-dir"], {
 					cwd: repository.repositoryPath,
-					stdio: "pipe",
 				});
 			} catch (_e) {
 				this.logger.error(
@@ -754,9 +790,8 @@ export class GitService {
 
 			// Check if worktree already exists
 			try {
-				const worktrees = execSync("git worktree list --porcelain", {
+				const worktrees = await runGit(["worktree", "list", "--porcelain"], {
 					cwd: repository.repositoryPath,
-					encoding: "utf-8",
 				});
 
 				// Use exact line match to avoid substring false positives
@@ -784,9 +819,8 @@ export class GitService {
 						`Stale worktree entry found for ${workspacePath}, pruning and recreating`,
 					);
 					try {
-						execSync("git worktree prune", {
+						await runGit(["worktree", "prune"], {
 							cwd: repository.repositoryPath,
-							stdio: "pipe",
 						});
 					} catch {
 						// Prune failed, continue anyway
@@ -799,9 +833,8 @@ export class GitService {
 			// Check if branch already exists
 			let createBranch = true;
 			try {
-				execSync(`git rev-parse --verify "${branchName}"`, {
+				await runGit(["rev-parse", "--verify", branchName], {
 					cwd: repository.repositoryPath,
-					stdio: "pipe",
 				});
 				createBranch = false;
 			} catch (_e) {
@@ -810,7 +843,7 @@ export class GitService {
 
 			// If the branch already exists, check if it's already checked out in another worktree
 			if (!createBranch) {
-				const existingWorktreePath = this.findWorktreeByBranch(
+				const existingWorktreePath = await this.findWorktreeByBranch(
 					branchName,
 					repository.repositoryPath,
 				);
@@ -830,9 +863,8 @@ export class GitService {
 			this.logger.debug("Fetching latest changes from remote...");
 			let hasRemote = true;
 			try {
-				execSync("git fetch origin", {
+				await runGit(["fetch", "origin"], {
 					cwd: repository.repositoryPath,
-					stdio: "pipe",
 				});
 			} catch (e) {
 				this.logger.warn(
@@ -843,22 +875,18 @@ export class GitService {
 			}
 
 			// Create the worktree - use determined base branch
-			let worktreeCmd: string;
+			let worktreeArgs: string[];
 			if (createBranch) {
 				if (hasRemote) {
 					// Check if the base branch exists remotely
 					let useRemoteBranch = false;
 					try {
-						const remoteOutput = execSync(
-							`git ls-remote --heads origin "${baseBranch}"`,
-							{
-								cwd: repository.repositoryPath,
-								stdio: "pipe",
-							},
+						const remoteOutput = await runGit(
+							["ls-remote", "--heads", "origin", baseBranch],
+							{ cwd: repository.repositoryPath },
 						);
 						// Check if output is non-empty (branch actually exists on remote)
-						useRemoteBranch =
-							remoteOutput && remoteOutput.toString().trim().length > 0;
+						useRemoteBranch = remoteOutput.trim().length > 0;
 						if (!useRemoteBranch) {
 							this.logger.info(
 								`Base branch '${baseBranch}' not found on remote, checking locally...`,
@@ -877,26 +905,48 @@ export class GitService {
 						this.logger.info(
 							`Creating git worktree at ${workspacePath} from ${remoteBranch} (tracking ${baseBranch})`,
 						);
-						worktreeCmd = `git worktree add --track -b "${branchName}" "${workspacePath}" "${remoteBranch}"`;
+						worktreeArgs = [
+							"worktree",
+							"add",
+							"--track",
+							"-b",
+							branchName,
+							workspacePath,
+							remoteBranch,
+						];
 					} else {
 						// Check if base branch exists locally
 						try {
-							execSync(`git rev-parse --verify "${baseBranch}"`, {
+							await runGit(["rev-parse", "--verify", baseBranch], {
 								cwd: repository.repositoryPath,
-								stdio: "pipe",
 							});
 							// Use local base branch (can't track since remote doesn't have it)
 							this.logger.info(
 								`Creating git worktree at ${workspacePath} from local ${baseBranch}`,
 							);
-							worktreeCmd = `git worktree add -b "${branchName}" "${workspacePath}" "${baseBranch}"`;
+							worktreeArgs = [
+								"worktree",
+								"add",
+								"-b",
+								branchName,
+								workspacePath,
+								baseBranch,
+							];
 						} catch {
 							// Base branch doesn't exist locally either, fall back to remote default with --track
 							this.logger.info(
 								`Base branch '${baseBranch}' not found locally, falling back to remote ${repository.baseBranch} (tracking ${repository.baseBranch})`,
 							);
 							const defaultRemoteBranch = `origin/${repository.baseBranch}`;
-							worktreeCmd = `git worktree add --track -b "${branchName}" "${workspacePath}" "${defaultRemoteBranch}"`;
+							worktreeArgs = [
+								"worktree",
+								"add",
+								"--track",
+								"-b",
+								branchName,
+								workspacePath,
+								defaultRemoteBranch,
+							];
 						}
 					}
 				} else {
@@ -904,20 +954,24 @@ export class GitService {
 					this.logger.info(
 						`Creating git worktree at ${workspacePath} from local ${baseBranch}`,
 					);
-					worktreeCmd = `git worktree add -b "${branchName}" "${workspacePath}" "${baseBranch}"`;
+					worktreeArgs = [
+						"worktree",
+						"add",
+						"-b",
+						branchName,
+						workspacePath,
+						baseBranch,
+					];
 				}
 			} else {
 				// Branch already exists, just check it out
 				this.logger.info(
 					`Creating git worktree at ${workspacePath} with existing branch ${branchName}`,
 				);
-				worktreeCmd = `git worktree add "${workspacePath}" "${branchName}"`;
+				worktreeArgs = ["worktree", "add", workspacePath, branchName];
 			}
 
-			execSync(worktreeCmd, {
-				cwd: repository.repositoryPath,
-				stdio: "pipe",
-			});
+			await runGit(worktreeArgs, { cwd: repository.repositoryPath });
 
 			// Copy files specified in .worktreeinclude that are also in .gitignore
 			// This runs before setup scripts so they can access these files
@@ -1044,9 +1098,8 @@ export class GitService {
 				}
 				// Fall back to the worktree path itself (git reads its .git file to find the parent)
 				const cwd = mainRepoPath ?? wtPath;
-				execSync(`git worktree remove --force "${wtPath}"`, {
+				await runGit(["worktree", "remove", "--force", wtPath], {
 					cwd,
-					stdio: "pipe",
 					timeout: 30_000,
 				});
 			} catch (error) {
@@ -1072,9 +1125,8 @@ export class GitService {
 		// by rmSync, leaving stale entries in git's internal tracking.
 		for (const repoPath of parentRepoPaths) {
 			try {
-				execSync("git worktree prune", {
+				await runGit(["worktree", "prune"], {
 					cwd: repoPath,
-					stdio: "pipe",
 					timeout: 10_000,
 				});
 			} catch {

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Delegating several issues at once no longer starts a second agent run on the same session. Cyrus now ignores a repeated session-created webhook for a session it is already handling, and git commands during worktree setup (fetch, worktree add, and so on) no longer freeze Cyrus, so it keeps answering Linear webhooks while a slow fetch runs. (CYPACK-1670, [#1637](https://github.com/cyrusagents/cyrus/pull/1637))
+
 ## [0.2.86] - 2026-11-25
 
 ### Added
