@@ -57,7 +57,7 @@ const expectedProvenance = () => ({
 		native: {
 			claudeCodeVersion: "2.1.333",
 			executableSha256:
-				"5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f",
+				"f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12",
 			name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
 			version: "0.3.333",
 		},

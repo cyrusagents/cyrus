@@ -43,10 +43,6 @@
 		"@linear/sdk": "60.0.0"
 	},
 	"pnpm": {
-		"overrides": {
-			"@opentelemetry/core@<2.8.0": "2.8.0",
-			"cross-spawn": "7.1.2"
-		},
 		"onlyBuiltDependencies": [
 			"sqlite3"
 		]

@@ -88,6 +88,15 @@ export interface ClaudeRunnerConfig {
 	additionalEnv?: Record<string, string>;
 	pathToClaudeCodeExecutable?: string; // Explicit path to Claude Code CLI executable (auto-resolved if not set)
 	/**
+	 * How external MCP server configuration reaches Claude Code.
+	 *
+	 * Cyrus defaults custom executable/process launches to `argv` so Claude Code
+	 * versions older than 2.1.326 remain compatible. Bundled Claude Code keeps the
+	 * SDK's safer `initialize` default. Operators who know their custom runtime is
+	 * 2.1.326 or newer can explicitly select `initialize`.
+	 */
+	mcpServersDelivery?: "argv" | "initialize";
+	/**
 	 * Override how the Claude Code process is spawned. Forwarded to the SDK's
 	 * `query()` option of the same name. Lets the CLI run somewhere other than a
 	 * local child process — a container, a pod, a remote host — as long as the

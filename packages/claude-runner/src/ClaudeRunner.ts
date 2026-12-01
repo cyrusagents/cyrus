@@ -170,6 +170,9 @@ function buildSanitizedQueryOptions(
 	if (o.mcpServers && typeof o.mcpServers === "object") {
 		out.mcpServerNames = Object.keys(o.mcpServers as object);
 	}
+	if (typeof o.mcpServersDelivery === "string") {
+		out.mcpServersDelivery = o.mcpServersDelivery;
+	}
 
 	// Settings overrides — only the small handful we currently set. These are
 	// path/identifier values, not secrets, and surfacing them helps verify
@@ -668,6 +671,22 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 			}
 
 			const pathToClaudeCodeExecutable = this.config.pathToClaudeCodeExecutable;
+			const hasExternalMcpServers = Object.keys(mcpServers).length > 0;
+			const usesCustomClaudeCodeProcess = Boolean(
+				pathToClaudeCodeExecutable || this.config.spawnClaudeCodeProcess,
+			);
+			const mcpServersDelivery =
+				this.config.mcpServersDelivery ??
+				(usesCustomClaudeCodeProcess ? "argv" : undefined);
+			if (
+				hasExternalMcpServers &&
+				usesCustomClaudeCodeProcess &&
+				this.config.mcpServersDelivery === undefined
+			) {
+				this.logger.warn(
+					"Using argv MCP delivery for a custom Claude Code process so versions older than 2.1.326 remain compatible. MCP server env and headers may be visible in the process list; set mcpServersDelivery to initialize only when the custom runtime is 2.1.326 or newer.",
+				);
+			}
 
 			// On Linux, setting CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 causes the SDK
 			// to run tool invocations under a bubblewrap-backed sandbox. If the
@@ -779,7 +798,9 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 							autoMemoryDirectory: this.config.autoMemoryDirectory,
 						},
 					}),
-					...(Object.keys(mcpServers).length > 0 && { mcpServers }),
+					...(hasExternalMcpServers && { mcpServers }),
+					...(hasExternalMcpServers &&
+						mcpServersDelivery && { mcpServersDelivery }),
 					// Only use MCP servers we explicitly pass via `mcpConfig` /
 					// `mcpServers` by default. Operators may opt out to let Claude
 					// Code also load project/user settings, plugins, and authenticated
