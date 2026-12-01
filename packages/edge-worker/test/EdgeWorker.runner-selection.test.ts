@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { LinearClient } from "@linear/sdk";
+import { AntigravityRunner } from "cyrus-antigravity-runner";
 import { ClaudeRunner } from "cyrus-claude-runner";
 import { CodexRunner } from "cyrus-codex-runner";
 import type { LinearAgentSessionCreatedWebhook, RunnerType } from "cyrus-core";
@@ -32,6 +33,7 @@ vi.mock("cyrus-codex-runner");
 vi.mock("cyrus-cursor-runner");
 vi.mock("cyrus-gemini-runner");
 vi.mock("cyrus-opencode-runner");
+vi.mock("cyrus-antigravity-runner");
 vi.mock("cyrus-linear-event-transport");
 vi.mock("@linear/sdk");
 vi.mock("../src/SharedApplicationServer.js");
@@ -72,6 +74,9 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 		["claude", "allowlist", undefined],
 		["codex", undefined, undefined],
 		["gemini", "auto", undefined],
+		["antigravity", "auto", undefined],
+		["antigravity", "allowlist", undefined],
+		["antigravity", undefined, undefined],
 	] as const)("uses %s with configured %s tool approvals for chat", (runnerType, toolApprovalMode, expected) => {
 		const worker = new EdgeWorker({ ...mockConfig, toolApprovalMode });
 		const provider = {
@@ -255,6 +260,11 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 			capturedRunnerConfig = config;
 			return mockOpenCodeRunner;
 		});
+		vi.mocked(AntigravityRunner).mockImplementation(function (config: any) {
+			capturedRunnerType = "antigravity" as RunnerType;
+			capturedRunnerConfig = config;
+			return mockOpenCodeRunner;
+		} as never);
 
 		// Mock AgentSessionManager
 		mockAgentSessionManager = {

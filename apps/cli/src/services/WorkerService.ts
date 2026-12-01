@@ -252,6 +252,9 @@ export class WorkerService {
 			opencodeDefaultFallbackModel:
 				process.env.CYRUS_OPENCODE_DEFAULT_FALLBACK_MODEL ||
 				edgeConfig.opencodeDefaultFallbackModel,
+			antigravityDefaultModel:
+				process.env.CYRUS_ANTIGRAVITY_DEFAULT_MODEL ||
+				edgeConfig.antigravityDefaultModel,
 			inferOpenCodeRunnerFromProviderModel:
 				parseBooleanEnv(
 					process.env.CYRUS_INFER_OPENCODE_RUNNER_FROM_PROVIDER_MODEL,
@@ -263,6 +266,7 @@ export class WorkerService {
 					| "codex"
 					| "cursor"
 					| "opencode"
+					| "antigravity"
 					| undefined) || edgeConfig.defaultRunner,
 			webhookBaseUrl: process.env.CYRUS_BASE_URL,
 			serverPort: parsePort(process.env.CYRUS_SERVER_PORT, DEFAULT_SERVER_PORT),

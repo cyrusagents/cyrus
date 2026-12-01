@@ -51,6 +51,10 @@ export const releasePackages = [
 	{ directory: "packages/codex-runner", name: "cyrus-codex-runner" },
 	{ directory: "packages/cursor-runner", name: "cyrus-cursor-runner" },
 	{ directory: "packages/gemini-runner", name: "cyrus-gemini-runner" },
+	{
+		directory: "packages/antigravity-runner",
+		name: "cyrus-antigravity-runner",
+	},
 	{ directory: "packages/edge-worker", name: "cyrus-edge-worker" },
 	{ directory: "apps/cli", name: "cyrus-ai" },
 ];

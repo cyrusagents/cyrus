@@ -579,6 +579,24 @@ Path to a script that runs for all repositories when creating new worktrees. See
 
 ---
 
+### `antigravity` and `antigravityDefaultModel`
+
+Configure the opt-in Google Antigravity runner. It launches the official,
+unmodified `agy acp` (Agent Client Protocol) using agy's own native login.
+
+```json
+{
+  "antigravity": { "agyPath": "~/.local/bin/agy", "sandbox": false },
+  "antigravityDefaultModel": "gemini-3-flash"
+}
+```
+
+Select it per issue with the `antigravity` label, an `antigravity/<model>`
+label, or `[agent=antigravity]`. See [ANTIGRAVITY.md](./ANTIGRAVITY.md) for setup,
+streaming-input behavior and permissions.
+
+---
+
 ### `codexSandboxMode`
 
 Controls Codex command execution for issue and chat sessions. Accepted values:

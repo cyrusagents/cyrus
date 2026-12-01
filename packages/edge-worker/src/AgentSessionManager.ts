@@ -38,6 +38,29 @@ import type {
 	IActivitySink,
 } from "./sinks/index.js";
 
+/** Runner class name → runner type (sessions identify runners by class). */
+const RUNNER_TYPE_BY_CLASS_NAME: Readonly<Record<string, RunnerType>> = {
+	ClaudeRunner: "claude",
+	GeminiRunner: "gemini",
+	CodexRunner: "codex",
+	CursorRunner: "cursor",
+	OpenCodeRunner: "opencode",
+	AntigravityRunner: "antigravity",
+};
+
+/** Runner type → the session/entry field that stores its native session id. */
+const RUNNER_SESSION_ID_FIELD = {
+	claude: "claudeSessionId",
+	gemini: "geminiSessionId",
+	codex: "codexSessionId",
+	cursor: "cursorSessionId",
+	opencode: "opencodeSessionId",
+	antigravity: "antigravitySessionId",
+} as const satisfies Record<
+	RunnerType,
+	keyof CyrusAgentSession & keyof CyrusAgentSessionEntry
+>;
+
 /**
  * Events emitted by AgentSessionManager
  */
@@ -244,31 +267,10 @@ export class AgentSessionManager extends EventEmitter {
 			return;
 		}
 
-		// Determine which runner is being used
-		const runner = linearSession.agentRunner;
-		const runnerType =
-			runner?.constructor.name === "GeminiRunner"
-				? "gemini"
-				: runner?.constructor.name === "CodexRunner"
-					? "codex"
-					: runner?.constructor.name === "CursorRunner"
-						? "cursor"
-						: runner?.constructor.name === "OpenCodeRunner"
-							? "opencode"
-							: "claude";
-
-		// Update the appropriate session ID based on runner type
-		if (runnerType === "gemini") {
-			linearSession.geminiSessionId = claudeSystemMessage.session_id;
-		} else if (runnerType === "codex") {
-			linearSession.codexSessionId = claudeSystemMessage.session_id;
-		} else if (runnerType === "cursor") {
-			linearSession.cursorSessionId = claudeSystemMessage.session_id;
-		} else if (runnerType === "opencode") {
-			linearSession.opencodeSessionId = claudeSystemMessage.session_id;
-		} else {
-			linearSession.claudeSessionId = claudeSystemMessage.session_id;
-		}
+		// Update the session ID field for the runner in use
+		const runnerType = this.getSessionRunnerType(sessionId);
+		linearSession[RUNNER_SESSION_ID_FIELD[runnerType]] =
+			claudeSystemMessage.session_id;
 
 		linearSession.updatedAt = Date.now();
 		linearSession.metadata = {
@@ -304,30 +306,11 @@ export class AgentSessionManager extends EventEmitter {
 			sdkMessage.type === "assistant" ? sdkMessage.error : undefined;
 
 		// Determine which runner is being used
-		const session = this.sessions.get(sessionId);
-		const runner = session?.agentRunner;
-		const runnerType =
-			runner?.constructor.name === "GeminiRunner"
-				? "gemini"
-				: runner?.constructor.name === "CodexRunner"
-					? "codex"
-					: runner?.constructor.name === "CursorRunner"
-						? "cursor"
-						: runner?.constructor.name === "OpenCodeRunner"
-							? "opencode"
-							: "claude";
+		const runnerType = this.getSessionRunnerType(sessionId);
 
 		const sessionEntry: CyrusAgentSessionEntry = {
 			// Set the appropriate session ID based on runner type
-			...(runnerType === "gemini"
-				? { geminiSessionId: sdkMessage.session_id }
-				: runnerType === "codex"
-					? { codexSessionId: sdkMessage.session_id }
-					: runnerType === "cursor"
-						? { cursorSessionId: sdkMessage.session_id }
-						: runnerType === "opencode"
-							? { opencodeSessionId: sdkMessage.session_id }
-							: { claudeSessionId: sdkMessage.session_id }),
+			[RUNNER_SESSION_ID_FIELD[runnerType]]: sdkMessage.session_id,
 			type: sdkMessage.type,
 			content: this.extractContent(sdkMessage),
 			metadata: {
@@ -700,18 +683,7 @@ export class AgentSessionManager extends EventEmitter {
 		resultMessage: SDKResultMessage,
 	): Promise<void> {
 		// Determine which runner is being used
-		const session = this.sessions.get(sessionId);
-		const runner = session?.agentRunner;
-		const runnerType =
-			runner?.constructor.name === "GeminiRunner"
-				? "gemini"
-				: runner?.constructor.name === "CodexRunner"
-					? "codex"
-					: runner?.constructor.name === "CursorRunner"
-						? "cursor"
-						: runner?.constructor.name === "OpenCodeRunner"
-							? "opencode"
-							: "claude";
+		const runnerType = this.getSessionRunnerType(sessionId);
 
 		// For error results, content may be in errors[] rather than result.
 		const resultText =
@@ -769,15 +741,7 @@ export class AgentSessionManager extends EventEmitter {
 
 		const resultEntry: CyrusAgentSessionEntry = {
 			// Set the appropriate session ID based on runner type
-			...(runnerType === "gemini"
-				? { geminiSessionId: resultMessage.session_id }
-				: runnerType === "codex"
-					? { codexSessionId: resultMessage.session_id }
-					: runnerType === "cursor"
-						? { cursorSessionId: resultMessage.session_id }
-						: runnerType === "opencode"
-							? { opencodeSessionId: resultMessage.session_id }
-							: { claudeSessionId: resultMessage.session_id }),
+			[RUNNER_SESSION_ID_FIELD[runnerType]]: resultMessage.session_id,
 			type: "result",
 			content,
 			metadata: {
@@ -1775,15 +1739,9 @@ export class AgentSessionManager extends EventEmitter {
 
 	private getSessionRunnerType(sessionId: string): RunnerType {
 		const runner = this.sessions.get(sessionId)?.agentRunner;
-		return runner?.constructor.name === "GeminiRunner"
-			? "gemini"
-			: runner?.constructor.name === "CodexRunner"
-				? "codex"
-				: runner?.constructor.name === "CursorRunner"
-					? "cursor"
-					: runner?.constructor.name === "OpenCodeRunner"
-						? "opencode"
-						: "claude";
+		return (
+			RUNNER_TYPE_BY_CLASS_NAME[runner?.constructor.name ?? ""] ?? "claude"
+		);
 	}
 
 	/**

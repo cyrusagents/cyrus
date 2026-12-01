@@ -75,6 +75,7 @@ describe("RunnerConfigBuilder toolApprovalMode", () => {
 		"gemini",
 		"cursor",
 		"opencode",
+		"antigravity",
 	] as const)("keeps allowlists for %s", (runner) => {
 		expect(build(runner, "auto").toolApprovalMode).toBeUndefined();
 	});
@@ -82,6 +83,8 @@ describe("RunnerConfigBuilder toolApprovalMode", () => {
 	it("omits the field by default and for allowlist", () => {
 		expect(build("claude").toolApprovalMode).toBeUndefined();
 		expect(build("codex", "allowlist").toolApprovalMode).toBeUndefined();
+		expect(build("antigravity").toolApprovalMode).toBeUndefined();
+		expect(build("antigravity", "allowlist").toolApprovalMode).toBeUndefined();
 	});
 
 	it("does not apply auto to chat sessions", () => {

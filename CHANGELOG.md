@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in Google Antigravity runner using the official Antigravity CLI (`agy acp`). Select it with an `antigravity` label, an `antigravity/<model>` label, or `[agent=antigravity]`. It uses your own native `agy` login. Comments sent while agy is responding are delivered in order as the next turn of the same agy session. Cyrus's tool allowlist, workspace boundaries and denials decide every permission agy asks for. Stop cancels the running turn, and later comments resume the same session. See `docs/ANTIGRAVITY.md`. (CYPACK-1667)
+
 ## [0.2.86] - 2026-11-25
 
 ### Added

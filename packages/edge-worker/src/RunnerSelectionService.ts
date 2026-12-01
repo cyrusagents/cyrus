@@ -67,6 +67,11 @@ export class RunnerSelectionService {
 		if (runnerType === "opencode") {
 			return this.config.opencodeDefaultModel;
 		}
+		if (runnerType === "antigravity") {
+			// Undefined lets the Antigravity SDK pick its default Gemini model;
+			// local (openai-compatible) providers require an explicit model.
+			return this.config.antigravityDefaultModel;
+		}
 		return this.config.codexDefaultModel || "gpt-6.2-sol";
 	}
 
@@ -96,6 +101,10 @@ export class RunnerSelectionService {
 		if (runnerType === "opencode") {
 			return this.config.opencodeDefaultFallbackModel;
 		}
+		if (runnerType === "antigravity") {
+			// The Antigravity SDK has no fallback-model concept.
+			return undefined;
+		}
 		return "gpt-5";
 	}
 
@@ -121,11 +130,11 @@ export class RunnerSelectionService {
 	 * Determine runner type and model using labels + issue description tags.
 	 *
 	 * Supported description tags:
-	 * - [agent=claude|gemini|codex|cursor|opencode]
+	 * - [agent=claude|gemini|codex|cursor|opencode|antigravity]
 	 * - [model=<model-name>]
 	 *
 	 * Supported Linear label selectors:
-	 * - <provider>/<model>, where provider is claude, gemini, codex, cursor, or openai
+	 * - <provider>/<model>, where provider is claude, gemini, codex, cursor, openai, or antigravity
 	 * - opencode/<provider>/<model> for OpenCode provider-qualified models
 	 *
 	 * Precedence:
@@ -160,6 +169,7 @@ export class RunnerSelectionService {
 			codex: this.getDefaultModelForRunner("codex"),
 			cursor: this.getDefaultModelForRunner("cursor"),
 			opencode: this.getDefaultModelForRunner("opencode"),
+			antigravity: this.getDefaultModelForRunner("antigravity"),
 		};
 		const defaultFallbackByRunner: Record<RunnerType, string | undefined> = {
 			claude: this.getDefaultFallbackModelForRunner("claude"),
@@ -167,6 +177,7 @@ export class RunnerSelectionService {
 			codex: this.getDefaultFallbackModelForRunner("codex"),
 			cursor: this.getDefaultFallbackModelForRunner("cursor"),
 			opencode: this.getDefaultFallbackModelForRunner("opencode"),
+			antigravity: this.getDefaultFallbackModelForRunner("antigravity"),
 		};
 
 		const isCodexModel = (model: string): boolean =>
@@ -236,6 +247,9 @@ export class RunnerSelectionService {
 			if (runnerType === "opencode") {
 				return defaultFallbackByRunner.opencode;
 			}
+			if (runnerType === "antigravity") {
+				return defaultFallbackByRunner.antigravity;
+			}
 			if (isCodexModel(normalizedModel)) {
 				return "gpt-5.2-codex";
 			}
@@ -245,6 +259,7 @@ export class RunnerSelectionService {
 		const resolveRunnerFromName = (name?: string): RunnerType | undefined => {
 			if (!name) return undefined;
 			if (name === "opencode") return "opencode";
+			if (name === "antigravity") return "antigravity";
 			if (name === "cursor") return "cursor";
 			if (name === "codex" || name === "openai") return "codex";
 			if (name === "gemini") return "gemini";
@@ -257,6 +272,9 @@ export class RunnerSelectionService {
 		): RunnerType | undefined => {
 			if (lowercaseLabels.includes("opencode")) {
 				return "opencode";
+			}
+			if (lowercaseLabels.includes("antigravity")) {
+				return "antigravity";
 			}
 			if (lowercaseLabels.includes("cursor")) {
 				return "cursor";
@@ -359,9 +377,17 @@ export class RunnerSelectionService {
 			this.getDefaultRunner();
 
 		// If an explicit agent conflicts with model's implied runner, keep the agent and reset model.
+		// Antigravity runs Gemini models natively, so a gemini-* model is not a conflict there.
 		const modelRunner = inferRunnerFromModel(explicitModel);
 		let modelOverride = explicitModel;
-		if (modelOverride && modelRunner && modelRunner !== runnerType) {
+		const antigravityGeminiModel =
+			runnerType === "antigravity" && modelRunner === "gemini";
+		if (
+			modelOverride &&
+			modelRunner &&
+			modelRunner !== runnerType &&
+			!antigravityGeminiModel
+		) {
 			modelOverride = undefined;
 		}
 

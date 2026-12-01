@@ -9,6 +9,7 @@ export const RunnerTypeSchema = z.enum([
 	"codex",
 	"cursor",
 	"opencode",
+	"antigravity",
 ]);
 export type RunnerType = z.infer<typeof RunnerTypeSchema>;
 
@@ -123,6 +124,23 @@ export const OpenCodeConfigSchema = z.object({
 	stateScope: OpenCodeStateScopeSchema.optional(),
 	config: JsonObjectSchema.optional(),
 });
+
+/**
+ * Google Antigravity CLI settings (opt-in `antigravity` runner).
+ *
+ * The runner launches the official, unmodified `agy acp` (Agent Client
+ * Protocol over stdio). Authentication is agy's own native login for the
+ * user running Cyrus; Cyrus never reads, copies or brokers agy credentials.
+ */
+export const AntigravityConfigSchema = z.object({
+	/** Path to the official `agy` binary (default `agy` on PATH; `~/` is expanded). */
+	agyPath: z.string().optional(),
+	/** Pass `--sandbox` so agy runs commands in its OS sandbox. */
+	sandbox: z.boolean().optional(),
+	/** Pass `--log-file <path>` for agy's own ACP log. */
+	logFile: z.string().optional(),
+});
+export type AntigravityConfig = z.infer<typeof AntigravityConfigSchema>;
 
 /**
  * Tool restriction options for label-based prompts
@@ -463,6 +481,12 @@ export const EdgeConfigSchema = z.object({
 
 	/** Global OpenCode runtime config overrides */
 	opencode: OpenCodeConfigSchema.optional(),
+
+	/** Default model for the Antigravity runner, applied via agy's ACP model option when offered (e.g. "gemini-3-flash") */
+	antigravityDefaultModel: z.string().optional(),
+
+	/** Google Antigravity CLI (`agy acp`) settings for the opt-in `antigravity` runner */
+	antigravity: AntigravityConfigSchema.optional(),
 
 	/**
 	 * Default runner/harness to use when no runner is specified via labels or description tags.

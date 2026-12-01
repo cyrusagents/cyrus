@@ -171,9 +171,19 @@ function createEdgeWorkerConfig(): EdgeWorkerConfig {
 				| "claude"
 				| "gemini"
 				| "codex"
-				| "cursor",
+				| "cursor"
+				| "opencode"
+				| "antigravity",
 		}),
 		codexDefaultModel: process.env.CODEX_MODEL || "gpt-6.2-sol",
+		// Antigravity (agy ACP) validation: ANTIGRAVITY_AGY_PATH=<path to the
+		// official agy>, optional ANTIGRAVITY_MODEL; label an issue `antigravity`.
+		...(process.env.ANTIGRAVITY_MODEL && {
+			antigravityDefaultModel: process.env.ANTIGRAVITY_MODEL,
+		}),
+		...(process.env.ANTIGRAVITY_AGY_PATH && {
+			antigravity: { agyPath: process.env.ANTIGRAVITY_AGY_PATH },
+		}),
 		// Enable all tools including Edit(**), Bash, etc. for full testing capability
 		linearAllowedTools: getAllTools(),
 		// CLI platform needs a linearWorkspaces entry so the CLIIssueTrackerService

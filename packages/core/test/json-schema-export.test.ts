@@ -83,6 +83,7 @@ describe("JSON Schema export", () => {
 				"codex",
 				"cursor",
 				"opencode",
+				"antigravity",
 			]);
 		});
 

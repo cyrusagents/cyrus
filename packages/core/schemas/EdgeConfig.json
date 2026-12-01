@@ -610,9 +610,27 @@
 			},
 			"additionalProperties": false
 		},
+		"antigravityDefaultModel": {
+			"type": "string"
+		},
+		"antigravity": {
+			"type": "object",
+			"properties": {
+				"agyPath": {
+					"type": "string"
+				},
+				"sandbox": {
+					"type": "boolean"
+				},
+				"logFile": {
+					"type": "string"
+				}
+			},
+			"additionalProperties": false
+		},
 		"defaultRunner": {
 			"type": "string",
-			"enum": ["claude", "gemini", "codex", "cursor", "opencode"]
+			"enum": ["claude", "gemini", "codex", "cursor", "opencode", "antigravity"]
 		},
 		"defaultModel": {
 			"type": "string"
