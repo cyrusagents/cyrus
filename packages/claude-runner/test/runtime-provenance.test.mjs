@@ -3,14 +3,14 @@ import { validateRuntimeProvenance } from "../../../scripts/verify-runner-proven
 
 const treeSha256 = "a".repeat(64);
 const commit = "b".repeat(40);
-const featureCommit = "db2ff4b1ee95f6a0d44475b78f3b93ecfd796c2d";
+const featureCommit = "9907a189936885ab134f2d1abd566df51c08fd2a";
 const prHead = "c".repeat(40);
 const testRelease = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
 	sourceSha: commit,
-	version: "0.2.87-test.0",
+	version: "0.2.87-test.1",
 };
 const expectedProvenance = () => ({
 	artifacts: {
@@ -18,12 +18,12 @@ const expectedProvenance = () => ({
 			sha256: "d".repeat(64),
 		},
 		core: {
-			path: "packages/cyrus-core-0.2.87-test.0.tgz",
+			path: "packages/cyrus-core-0.2.87-test.1.tgz",
 			sha256: "e".repeat(64),
 			treeSha256,
 		},
 		runner: {
-			path: "packages/cyrus-claude-runner-0.2.87-test.0.tgz",
+			path: "packages/cyrus-claude-runner-0.2.87-test.1.tgz",
 			sha256: "f".repeat(64),
 			treeSha256,
 		},
@@ -67,7 +67,7 @@ const expectedProvenance = () => ({
 	source: {
 		commit,
 		featureCommit,
-		pullRequest: 1628,
+		pullRequest: 1638,
 		repository: "cyrusagents/cyrus",
 	},
 });
@@ -107,7 +107,7 @@ const observedProvenance = (expected) => ({
 		featureCommitInCandidate: true,
 		featureCommitInPrHead: true,
 		prHead,
-		pullRequest: 1628,
+		pullRequest: 1638,
 		repository: "cyrusagents/cyrus",
 		trackedClean: true,
 	},

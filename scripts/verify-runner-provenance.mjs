@@ -48,8 +48,8 @@ const REQUIRED_PROVENANCE = {
 		runner: ["cyrus-claude-runner", "0.2.87-test.1"],
 	},
 	source: {
-		featureCommit: "db2ff4b1ee95f6a0d44475b78f3b93ecfd796c2d",
-		pullRequest: 1628,
+		featureCommit: "9907a189936885ab134f2d1abd566df51c08fd2a",
+		pullRequest: 1638,
 		repository: "cyrusagents/cyrus",
 	},
 };
@@ -57,7 +57,7 @@ const REQUIRED_TEST_RELEASE = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
-	version: "0.2.87-test.0",
+	version: "0.2.87-test.1",
 };
 
 function run(command, args, options = {}) {
