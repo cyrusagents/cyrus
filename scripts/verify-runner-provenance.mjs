@@ -15,7 +15,7 @@ import { dirname, join, relative, resolve } from "node:path";
 
 const HEX_SHA256 = /^[a-f0-9]{64}$/;
 const FULL_GIT_SHA = /^[a-f0-9]{40}$/;
-const REQUIRED_PROVENANCE = {
+export const REQUIRED_PROVENANCE = {
 	configuration: {
 		configDir: "/Users/agentops",
 		sandbox: {
@@ -44,7 +44,7 @@ const REQUIRED_PROVENANCE = {
 		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.333"],
 		nativeClaudeCodeVersion: "2.1.333",
 		nativeExecutableSha256:
-			"5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f",
+			"f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12",
 		runner: ["cyrus-claude-runner", "0.2.87-test.1"],
 	},
 	source: {

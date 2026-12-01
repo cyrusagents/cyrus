@@ -1,5 +1,12 @@
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { validateRuntimeProvenance } from "../../../scripts/verify-runner-provenance.mjs";
+import {
+	REQUIRED_PROVENANCE,
+	sha256File,
+	validateRuntimeProvenance,
+} from "../../../scripts/verify-runner-provenance.mjs";
 
 const treeSha256 = "a".repeat(64);
 const commit = "b".repeat(40);
@@ -57,7 +64,7 @@ const expectedProvenance = () => ({
 		native: {
 			claudeCodeVersion: "2.1.333",
 			executableSha256:
-				"5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f",
+				"f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12",
 			name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
 			version: "0.3.333",
 		},
@@ -177,3 +184,57 @@ test("rejects a provenance record that names a different account", () => {
 		validateRuntimeProvenance(expected, observedProvenance(expected)),
 	).toThrow(/intended Claude account/);
 });
+
+// The fixture tests above reuse the REQUIRED_PROVENANCE constants, so they
+// cannot catch a stale constant. Bind the pinned native package, Claude Code
+// version, and executable digest to the artifact pnpm actually installed.
+const [nativeName, nativeVersion] = REQUIRED_PROVENANCE.installed.native;
+const nativeRoot = (() => {
+	const sdkLink = join(
+		dirname(fileURLToPath(import.meta.url)),
+		"../node_modules/@anthropic-ai/claude-agent-sdk",
+	);
+	if (!existsSync(sdkLink)) return undefined;
+	// The native package is an optional dependency of the SDK, so it lives
+	// beside the SDK inside the pnpm virtual store.
+	const candidate = join(
+		realpathSync(sdkLink),
+		"..",
+		...nativeName.split("/").slice(1),
+	);
+	return existsSync(join(candidate, "package.json")) ? candidate : undefined;
+})();
+
+test("pins the agent SDK version the workspace installs", () => {
+	const sdkRoot = realpathSync(
+		join(
+			dirname(fileURLToPath(import.meta.url)),
+			"../node_modules/@anthropic-ai/claude-agent-sdk",
+		),
+	);
+	const manifest = JSON.parse(
+		readFileSync(join(sdkRoot, "package.json"), "utf8"),
+	);
+	expect([manifest.name, manifest.version]).toEqual(
+		REQUIRED_PROVENANCE.installed.agentSdk,
+	);
+	expect(manifest.claudeCodeVersion).toBe(
+		REQUIRED_PROVENANCE.installed.nativeClaudeCodeVersion,
+	);
+});
+
+test.skipIf(!nativeRoot)(
+	"pins the digest of the installed native Claude Code executable",
+	() => {
+		const manifest = JSON.parse(
+			readFileSync(join(nativeRoot, "package.json"), "utf8"),
+		);
+		expect([manifest.name, manifest.version]).toEqual([
+			nativeName,
+			nativeVersion,
+		]);
+		expect(sha256File(join(nativeRoot, "claude"))).toBe(
+			REQUIRED_PROVENANCE.installed.nativeExecutableSha256,
+		);
+	},
+);

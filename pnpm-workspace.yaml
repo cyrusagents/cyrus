@@ -35,3 +35,5 @@ overrides:
   # Fastify is already current but its AJV compiler ranges still admit vulnerable fast-uri releases.
   fast-uri@>=3.0.0 <4.0.0: '>=3.1.9 <4'
   fast-uri@>=4.0.0 <5.0.0: '>=4.2.3 <5'
+  # @modelcontextprotocol/sdk 1.32.2 is current and its ^7.0.5 range already admits the patched release (GHSA-ghv9-86vm-4v8m).
+  cross-spawn@>=7.0.0 <7.1.0: '>=7.1.0 <8'
