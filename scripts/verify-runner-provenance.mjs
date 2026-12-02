@@ -38,18 +38,18 @@ export const REQUIRED_PROVENANCE = {
 		subscriptionType: "max",
 	},
 	installed: {
-		agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.333"],
-		apiSdk: ["@anthropic-ai/sdk", "1.15.0"],
-		core: ["cyrus-core", "0.2.87-test.2"],
-		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.333"],
-		nativeClaudeCodeVersion: "2.1.333",
+		agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.334"],
+		apiSdk: ["@anthropic-ai/sdk", "1.16.0"],
+		core: ["cyrus-core", "0.2.87-test.3"],
+		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.334"],
+		nativeClaudeCodeVersion: "2.1.334",
 		nativeExecutableSha256:
-			"f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12",
-		runner: ["cyrus-claude-runner", "0.2.87-test.2"],
+			"99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d",
+		runner: ["cyrus-claude-runner", "0.2.87-test.3"],
 	},
 	source: {
-		featureCommit: "723abf126c289bc7f257ff7344c2600fc9146ccf",
-		pullRequest: 1638,
+		featureCommit: "71c2e07874d6b5036ce79f392b795a5c41be1a21",
+		pullRequest: 1640,
 		repository: "cyrusagents/cyrus",
 	},
 };
@@ -57,7 +57,7 @@ const REQUIRED_TEST_RELEASE = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
-	version: "0.2.87-test.2",
+	version: "0.2.87-test.3",
 };
 
 function run(command, args, options = {}) {

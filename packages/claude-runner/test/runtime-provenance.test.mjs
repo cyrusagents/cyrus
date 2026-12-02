@@ -10,14 +10,14 @@ import {
 
 const treeSha256 = "a".repeat(64);
 const commit = "b".repeat(40);
-const featureCommit = "723abf126c289bc7f257ff7344c2600fc9146ccf";
+const featureCommit = "71c2e07874d6b5036ce79f392b795a5c41be1a21";
 const prHead = "c".repeat(40);
 const testRelease = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
 	sourceSha: commit,
-	version: "0.2.87-test.2",
+	version: "0.2.87-test.3",
 };
 const expectedProvenance = () => ({
 	artifacts: {
@@ -25,12 +25,12 @@ const expectedProvenance = () => ({
 			sha256: "d".repeat(64),
 		},
 		core: {
-			path: "packages/cyrus-core-0.2.87-test.2.tgz",
+			path: "packages/cyrus-core-0.2.87-test.3.tgz",
 			sha256: "e".repeat(64),
 			treeSha256,
 		},
 		runner: {
-			path: "packages/cyrus-claude-runner-0.2.87-test.2.tgz",
+			path: "packages/cyrus-claude-runner-0.2.87-test.3.tgz",
 			sha256: "f".repeat(64),
 			treeSha256,
 		},
@@ -58,23 +58,23 @@ const expectedProvenance = () => ({
 		subscriptionType: "max",
 	},
 	installed: {
-		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.333" },
-		apiSdk: { name: "@anthropic-ai/sdk", version: "1.15.0" },
-		core: { name: "cyrus-core", version: "0.2.87-test.2" },
+		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.334" },
+		apiSdk: { name: "@anthropic-ai/sdk", version: "1.16.0" },
+		core: { name: "cyrus-core", version: "0.2.87-test.3" },
 		native: {
-			claudeCodeVersion: "2.1.333",
+			claudeCodeVersion: "2.1.334",
 			executableSha256:
-				"f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12",
+				"99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d",
 			name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
-			version: "0.3.333",
+			version: "0.3.334",
 		},
-		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.2" },
+		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.3" },
 	},
 	schemaVersion: 1,
 	source: {
 		commit,
 		featureCommit,
-		pullRequest: 1638,
+		pullRequest: 1640,
 		repository: "cyrusagents/cyrus",
 	},
 });
@@ -114,7 +114,7 @@ const observedProvenance = (expected) => ({
 		featureCommitInCandidate: true,
 		featureCommitInPrHead: true,
 		prHead,
-		pullRequest: 1638,
+		pullRequest: 1640,
 		repository: "cyrusagents/cyrus",
 		trackedClean: true,
 	},
