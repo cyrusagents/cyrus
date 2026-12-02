@@ -1,6 +1,6 @@
 {
 	"name": "cyrus-edge-worker",
-	"version": "0.2.86",
+	"version": "0.2.87-test.3",
 	"description": "Unified edge worker for processing Linear issues with Claude",
 	"repository": {
 		"type": "git",
@@ -42,9 +42,9 @@
 		"cyrus-github-event-transport": "workspace:*",
 		"cyrus-gitlab-event-transport": "workspace:*",
 		"cyrus-linear-event-transport": "workspace:*",
-		"cyrus-plane-event-transport": "workspace:*",
 		"cyrus-mcp-tools": "workspace:*",
 		"cyrus-opencode-runner": "workspace:*",
+		"cyrus-plane-event-transport": "workspace:*",
 		"cyrus-simple-agent-runner": "workspace:*",
 		"cyrus-slack-event-transport": "workspace:*",
 		"cyrus-zulip-event-transport": "workspace:*",

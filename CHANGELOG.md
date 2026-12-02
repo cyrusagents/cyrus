@@ -4,9 +4,32 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.87-test.3] - 2026-12-02
+
 ### Changed
 
 - Updated the Claude runtime to [`@anthropic-ai/claude-agent-sdk` 0.3.335](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03335) and [`@anthropic-ai/sdk` 1.16.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.16.0), bringing Claude Code 2.1.335, Interrupt hook support, precise rate-limit utilization, PDF result timing improvements, MCP reliability, cache-boundary, and browser transport fixes while restoring MCP resource discovery in full engineering sessions. Cyrus intentionally adopts the SDK's new per-model auto-compaction default: most current 1M models compact near 400K, reducing repeated-context cost at the tradeoff of earlier summarization; operators who need the prior 1M window can retain it through Claude's supported `modelSettings.<model>.autoCompactWindow` setting. Self-hosted setups that point Cyrus at a custom Claude Code executable older than 2.1.326 (or a custom process launcher) automatically keep command-line MCP delivery so their servers continue to load, while an explicit unsupported initialization request fails early with an upgrade message. Cyrus-generated relays remain synthetic, human Linear and Slack messages remain ordinary SDK user messages, and the coordinated package graph installs under npm 10, 11, and 12. ([CYPACK-1674](https://linear.app/cyrusai/issue/CYPACK-1674/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1642](https://github.com/cyrusagents/cyrus/pull/1642); supersedes [CYPACK-1673](https://linear.app/cyrusai/issue/CYPACK-1673/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest) and [#1640](https://github.com/cyrusagents/cyrus/pull/1640))
+
+### Packages
+
+- cyrus-cloudflare-tunnel-client@0.2.87-test.3
+- cyrus-mcp-tools@0.2.87-test.3
+- cyrus-core@0.2.87-test.3
+- cyrus-claude-runner@0.2.87-test.3
+- cyrus-config-updater@0.2.87-test.3
+- cyrus-linear-event-transport@0.2.87-test.3
+- cyrus-github-event-transport@0.2.87-test.3
+- cyrus-gitlab-event-transport@0.2.87-test.3
+- cyrus-slack-event-transport@0.2.87-test.3
+- cyrus-zulip-event-transport@0.2.87-test.3
+- cyrus-plane-event-transport@0.2.87-test.3
+- cyrus-simple-agent-runner@0.2.87-test.3
+- cyrus-opencode-runner@0.2.87-test.3
+- cyrus-codex-runner@0.2.87-test.3
+- cyrus-cursor-runner@0.2.87-test.3
+- cyrus-gemini-runner@0.2.87-test.3
+- cyrus-edge-worker@0.2.87-test.3
+- cyrus-ai@0.2.87-test.3
 
 ## [0.2.86] - 2026-11-25
 
