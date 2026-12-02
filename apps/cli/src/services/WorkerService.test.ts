@@ -109,6 +109,8 @@ describe("WorkerService", () => {
 			opencodeDefaultFallbackModel: "anthropic/claude-haiku-4.5",
 			inferOpenCodeRunnerFromProviderModel: true,
 			opencode: { config: { theme: "dark" } },
+			antigravityDefaultModel: "gemini-3-flash",
+			antigravity: { agyPath: "~/.local/bin/agy", sandbox: true },
 			defaultRunner: "claude",
 			defaultModel: "legacy-model",
 			defaultFallbackModel: "legacy-fallback",

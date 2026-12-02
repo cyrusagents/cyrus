@@ -4,6 +4,8 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+- Add the `cyrus-antigravity-runner` package: an ACP v1 client over stdio for `agy acp`, with an ordered turn queue for streamed input, ACP permission and fs handling from Cyrus policy, session resume/load, and a fake ACP agent for protocol tests plus opt-in real-CLI checks. Wire the `antigravity` runner type through core config, edge-worker selection and resume, hot reload, the CLI, F1 and the release package list. Consolidate runner-type detection in `AgentSessionManager` into lookup tables. ([CYPACK-1667](https://linear.app/cyrusai/issue/CYPACK-1667/integrate-antigravity-cli-into-cyrus-via-acp), [#1639](https://github.com/cyrusagents/cyrus/pull/1639))
+
 ## [0.2.86] - 2026-11-25
 
 - Release 0.2.86 (CYPACK-1661); no internal-only changes since 0.2.85.

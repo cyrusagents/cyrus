@@ -143,4 +143,55 @@ describe("RunnerSelectionService", () => {
 		expect(selection.runnerType).toBe("claude");
 		expect(selection.modelOverride).toBe("sonnet");
 	});
+
+	describe("antigravity runner", () => {
+		it("is opt-in: a GEMINI_API_KEY alone still auto-selects the Gemini runner", () => {
+			process.env.GEMINI_API_KEY = "test-key";
+			const service = new RunnerSelectionService({} as EdgeWorkerConfig);
+			expect(service.getDefaultRunner()).toBe("gemini");
+		});
+
+		it("selects Antigravity from a label with the configured default model", () => {
+			const service = new RunnerSelectionService({
+				antigravityDefaultModel: "qwen3:8b",
+			} as EdgeWorkerConfig);
+			expect(service.determineRunnerSelection(["Antigravity"])).toEqual({
+				runnerType: "antigravity",
+				modelOverride: "qwen3:8b",
+				fallbackModelOverride: undefined,
+			});
+		});
+
+		it("keeps Gemini models when the agent tag selects Antigravity", () => {
+			const service = new RunnerSelectionService({} as EdgeWorkerConfig);
+			const selection = service.determineRunnerSelection(
+				[],
+				"Do it [agent=antigravity] [model=gemini-3-flash]",
+			);
+			expect(selection).toEqual({
+				runnerType: "antigravity",
+				modelOverride: "gemini-3-flash",
+				fallbackModelOverride: undefined,
+			});
+		});
+
+		it("selects Antigravity and a local model from an antigravity/<model> label", () => {
+			const service = new RunnerSelectionService({} as EdgeWorkerConfig);
+			const selection = service.determineRunnerSelection([
+				"antigravity/qwen3:8b",
+			]);
+			expect(selection.runnerType).toBe("antigravity");
+			expect(selection.modelOverride).toBe("qwen3:8b");
+		});
+
+		it("still resets Claude models that conflict with an Antigravity agent tag", () => {
+			const service = new RunnerSelectionService({} as EdgeWorkerConfig);
+			const selection = service.determineRunnerSelection(
+				["opus"],
+				"[agent=antigravity]",
+			);
+			expect(selection.runnerType).toBe("antigravity");
+			expect(selection.modelOverride).toBeUndefined();
+		});
+	});
 });

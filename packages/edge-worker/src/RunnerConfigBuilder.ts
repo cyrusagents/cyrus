@@ -202,6 +202,20 @@ export interface IssueRunnerConfigInput {
 	githubToken?: string;
 }
 
+/**
+ * Runners with provider-native automatic tool review that honor
+ * `toolApprovalMode: "auto"`: Claude (`permissionMode: "auto"`), Codex
+ * (`approvalsReviewer: "auto_review"`) and Antigravity (agy's `auto` session
+ * mode). Every other runner keeps the allowlist.
+ */
+export function runnerSupportsAutoApproval(runnerType: RunnerType): boolean {
+	return (
+		runnerType === "claude" ||
+		runnerType === "codex" ||
+		runnerType === "antigravity"
+	);
+}
+
 export function resolveIssueMcpConfigPath(
 	repository: RepositoryConfig,
 	platformMcpConfigOverrides: readonly string[] | undefined,
@@ -428,6 +442,15 @@ export class RunnerConfigBuilder {
 			modelOverride = this.runnerSelector.getDefaultModelForRunner("opencode");
 			fallbackModelOverride =
 				this.runnerSelector.getDefaultFallbackModelForRunner("opencode");
+		} else if (
+			input.session.antigravitySessionId &&
+			runnerType !== "antigravity"
+		) {
+			runnerType = "antigravity";
+			modelOverride =
+				this.runnerSelector.getDefaultModelForRunner("antigravity");
+			fallbackModelOverride =
+				this.runnerSelector.getDefaultFallbackModelForRunner("antigravity");
 		}
 
 		// Log model override if found
@@ -492,7 +515,7 @@ export class RunnerConfigBuilder {
 			// "auto", Codex approvalsReviewer "auto_review"). Only runners with
 			// native review receive it; the rest keep allowlists.
 			...(input.toolApprovalMode === "auto" &&
-				(runnerType === "claude" || runnerType === "codex") && {
+				runnerSupportsAutoApproval(runnerType) && {
 					toolApprovalMode: "auto" as const,
 				}),
 			appendSystemPrompt: appendCloudRuntimeAddendum(

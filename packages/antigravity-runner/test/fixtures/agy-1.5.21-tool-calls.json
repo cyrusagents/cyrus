@@ -1,0 +1,745 @@
+{
+	"agent": {
+		"name": "Antigravity ACP Server",
+		"version": "1.5.21"
+	},
+	"capturedAt": "2026-12-01",
+	"note": "Real agy acp 1.5.21 payloads (signed-in, synthetic workspace /tmp/cyrus-agy/capture/ws). One entry per tool type: the first tool_call, the session/request_permission toolCall (if agy asked), and the terminal tool_call_update.",
+	"workspace": "/tmp/cyrus-agy/capture/ws",
+	"cases": [
+		{
+			"case": "write",
+			"toolCall": {
+				"toolCallId": "call_1324015257539198218",
+				"name": "write_file",
+				"kind": "edit",
+				"title": "File ../../../../../tmp/cyrus-agy/capture/ws/notes/new.md",
+				"status": "in_progress",
+				"rawInput": {
+					"Content": "created by capture",
+					"Overwrite": true,
+					"Path": "/tmp/cyrus-agy/capture/ws/notes/new.md"
+				},
+				"locations": [
+					{
+						"path": "/tmp/cyrus-agy/capture/ws/notes/new.md"
+					}
+				]
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_1324015257539198218",
+					"name": "write_file",
+					"kind": "edit",
+					"title": "File notes/new.md",
+					"status": "pending",
+					"rawInput": {
+						"Content": "created by capture",
+						"Overwrite": true,
+						"Path": "/tmp/cyrus-agy/capture/ws/notes/new.md"
+					},
+					"locations": [
+						{
+							"path": "/private/tmp/cyrus-agy/capture/ws/notes/new.md"
+						}
+					],
+					"content": [
+						{
+							"type": "diff",
+							"path": "/tmp/cyrus-agy/capture/ws/notes/new.md",
+							"newText": "created by capture"
+						}
+					]
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": {
+				"toolCallId": "call_1324015257539198218",
+				"name": "write_file",
+				"kind": "edit",
+				"title": "File ../../../../../tmp/cyrus-agy/capture/ws/notes/new.md",
+				"status": "completed",
+				"rawInput": {
+					"Content": "created by capture",
+					"Overwrite": true,
+					"Path": "/tmp/cyrus-agy/capture/ws/notes/new.md"
+				},
+				"locations": [
+					{
+						"path": "/tmp/cyrus-agy/capture/ws/notes/new.md"
+					}
+				],
+				"content": [
+					{
+						"type": "diff",
+						"path": "/tmp/cyrus-agy/capture/ws/notes/new.md",
+						"newText": "created by capture"
+					}
+				],
+				"rawOutput": {}
+			}
+		},
+		{
+			"case": "edit",
+			"toolCall": {
+				"toolCallId": "call_13163922405559268746",
+				"name": "edit_file",
+				"kind": "edit",
+				"title": "File ../../../../../tmp/cyrus-agy/capture/ws/src/app.ts",
+				"status": "in_progress",
+				"rawInput": {
+					"Path": "/tmp/cyrus-agy/capture/ws/src/app.ts",
+					"Replacement": "42",
+					"Target": "41"
+				},
+				"locations": [
+					{
+						"path": "/tmp/cyrus-agy/capture/ws/src/app.ts"
+					}
+				]
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_13163922405559268746",
+					"name": "edit_file",
+					"kind": "edit",
+					"title": "File src/app.ts",
+					"status": "pending",
+					"rawInput": {
+						"Path": "/tmp/cyrus-agy/capture/ws/src/app.ts",
+						"Replacement": "42",
+						"Target": "41"
+					},
+					"locations": [
+						{
+							"path": "/private/tmp/cyrus-agy/capture/ws/src/app.ts"
+						}
+					],
+					"content": [
+						{
+							"type": "diff",
+							"path": "/tmp/cyrus-agy/capture/ws/src/app.ts",
+							"newText": "42",
+							"oldText": "41"
+						}
+					]
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": {
+				"toolCallId": "call_13163922405559268746",
+				"name": "edit_file",
+				"kind": "edit",
+				"title": "File ../../../../../tmp/cyrus-agy/capture/ws/src/app.ts",
+				"status": "completed",
+				"rawInput": {
+					"Path": "/tmp/cyrus-agy/capture/ws/src/app.ts",
+					"Replacement": "42",
+					"Target": "41"
+				},
+				"locations": [
+					{
+						"path": "/tmp/cyrus-agy/capture/ws/src/app.ts"
+					}
+				],
+				"content": [
+					{
+						"type": "diff",
+						"path": "/tmp/cyrus-agy/capture/ws/src/app.ts",
+						"newText": "export const greeting = \"hello\";\nexport const answer = 42;\n",
+						"oldText": "export const greeting = \"hello\";\nexport const answer = 41;\n"
+					}
+				],
+				"rawOutput": {}
+			}
+		},
+		{
+			"case": "move",
+			"toolCall": {
+				"toolCallId": "call_8164195767455633091",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "mv /tmp/cyrus-agy/capture/ws/old.txt /tmp/cyrus-agy/capture/ws/renamed.txt",
+				"status": "in_progress",
+				"rawInput": {
+					"CommandLine": "mv /tmp/cyrus-agy/capture/ws/old.txt /tmp/cyrus-agy/capture/ws/renamed.txt",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "Rename old.txt to renamed.txt"
+				}
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_8164195767455633091",
+					"name": "run_command",
+					"kind": "execute",
+					"title": "mv /tmp/cyrus-agy/capture/ws/old.txt /tmp/cyrus-agy/capture/ws/renamed.txt",
+					"status": "pending",
+					"rawInput": {
+						"CommandLine": "mv /tmp/cyrus-agy/capture/ws/old.txt /tmp/cyrus-agy/capture/ws/renamed.txt",
+						"WaitMsBeforeAsync": 5000,
+						"toolSummary": "Rename old.txt to renamed.txt"
+					}
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": {
+				"toolCallId": "call_8164195767455633091",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "mv /tmp/cyrus-agy/capture/ws/old.txt /tmp/cyrus-agy/capture/ws/renamed.txt",
+				"status": "completed",
+				"rawInput": {
+					"CommandLine": "mv /tmp/cyrus-agy/capture/ws/old.txt /tmp/cyrus-agy/capture/ws/renamed.txt",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "Rename old.txt to renamed.txt"
+				},
+				"content": [
+					{
+						"type": "content",
+						"content": {
+							"type": "text",
+							"text": "Created At: 2026-12-01T18:16:36-07:00\nCompleted At: 2026-12-01T18:16:37-07:00\nCommand exited with code 0.\n\nNo output from the command."
+						}
+					}
+				],
+				"rawOutput": {
+					"output": "Created At: 2026-12-01T18:16:36-07:00\nCompleted At: 2026-12-01T18:16:37-07:00\nCommand exited with code 0.\n\nNo output from the command.",
+					"exit_code": 0
+				}
+			}
+		},
+		{
+			"case": "delete",
+			"toolCall": {
+				"toolCallId": "call_983150088450206539",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "rm /tmp/cyrus-agy/capture/ws/trash.txt",
+				"status": "in_progress",
+				"rawInput": {
+					"CommandLine": "rm /tmp/cyrus-agy/capture/ws/trash.txt",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "Delete trash.txt file"
+				}
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_983150088450206539",
+					"name": "run_command",
+					"kind": "execute",
+					"title": "rm /tmp/cyrus-agy/capture/ws/trash.txt",
+					"status": "pending",
+					"rawInput": {
+						"CommandLine": "rm /tmp/cyrus-agy/capture/ws/trash.txt",
+						"WaitMsBeforeAsync": 5000,
+						"toolSummary": "Delete trash.txt file"
+					}
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": {
+				"toolCallId": "call_983150088450206539",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "rm /tmp/cyrus-agy/capture/ws/trash.txt",
+				"status": "completed",
+				"rawInput": {
+					"CommandLine": "rm /tmp/cyrus-agy/capture/ws/trash.txt",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "Delete trash.txt file"
+				},
+				"content": [
+					{
+						"type": "content",
+						"content": {
+							"type": "text",
+							"text": "Created At: 2026-12-01T18:16:43-07:00\nCompleted At: 2026-12-01T18:16:44-07:00\nCommand exited with code 0.\n\nNo output from the command."
+						}
+					}
+				],
+				"rawOutput": {
+					"output": "Created At: 2026-12-01T18:16:43-07:00\nCompleted At: 2026-12-01T18:16:44-07:00\nCommand exited with code 0.\n\nNo output from the command.",
+					"exit_code": 0
+				}
+			}
+		},
+		{
+			"case": "search",
+			"toolCall": {
+				"toolCallId": "call_1670066646443137099",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "grep -rn \"greeting\" /tmp/cyrus-agy/capture/ws",
+				"status": "in_progress",
+				"rawInput": {
+					"CommandLine": "grep -rn \"greeting\" /tmp/cyrus-agy/capture/ws",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "Search workspace for greeting"
+				}
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_1670066646443137099",
+					"name": "run_command",
+					"kind": "execute",
+					"title": "grep -rn \"greeting\" /tmp/cyrus-agy/capture/ws",
+					"status": "pending",
+					"rawInput": {
+						"CommandLine": "grep -rn \"greeting\" /tmp/cyrus-agy/capture/ws",
+						"WaitMsBeforeAsync": 5000,
+						"toolSummary": "Search workspace for greeting"
+					}
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": {
+				"toolCallId": "call_1670066646443137099",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "grep -rn \"greeting\" /tmp/cyrus-agy/capture/ws",
+				"status": "completed",
+				"rawInput": {
+					"CommandLine": "grep -rn \"greeting\" /tmp/cyrus-agy/capture/ws",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "Search workspace for greeting"
+				},
+				"content": [
+					{
+						"type": "content",
+						"content": {
+							"type": "text",
+							"text": "Created At: 2026-12-01T18:16:50-07:00\nCompleted At: 2026-12-01T18:16:51-07:00\nCommand exited with code 0.\n\nCommand output:\n/tmp/cyrus-agy/capture/ws/src/app.ts:1:export const greeting = \"hello\";\r\n"
+						}
+					}
+				],
+				"rawOutput": {
+					"output": "Created At: 2026-12-01T18:16:50-07:00\nCompleted At: 2026-12-01T18:16:51-07:00\nCommand exited with code 0.\n\nCommand output:\n/tmp/cyrus-agy/capture/ws/src/app.ts:1:export const greeting = \"hello\";\r\n",
+					"exit_code": 0
+				}
+			}
+		},
+		{
+			"case": "list",
+			"toolCall": {
+				"toolCallId": "call_4921211795329100929",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "ls -la /tmp/cyrus-agy/capture/ws/src",
+				"status": "in_progress",
+				"rawInput": {
+					"CommandLine": "ls -la /tmp/cyrus-agy/capture/ws/src",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "List src directory contents"
+				}
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_4921211795329100929",
+					"name": "run_command",
+					"kind": "execute",
+					"title": "ls -la /tmp/cyrus-agy/capture/ws/src",
+					"status": "pending",
+					"rawInput": {
+						"CommandLine": "ls -la /tmp/cyrus-agy/capture/ws/src",
+						"WaitMsBeforeAsync": 5000,
+						"toolSummary": "List src directory contents"
+					}
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": {
+				"toolCallId": "call_4921211795329100929",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "ls -la /tmp/cyrus-agy/capture/ws/src",
+				"status": "completed",
+				"rawInput": {
+					"CommandLine": "ls -la /tmp/cyrus-agy/capture/ws/src",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "List src directory contents"
+				},
+				"content": [
+					{
+						"type": "content",
+						"content": {
+							"type": "text",
+							"text": "Created At: 2026-12-01T18:16:56-07:00\nCompleted At: 2026-12-01T18:16:56-07:00\nCommand exited with code 0.\n\nCommand output:\ntotal 8\r\ndrwxr-xr-x@ 3 agentops  wheel   96 Dec  1 18:15 .\r\ndrwxr-xr-x@ 5 agentops  wheel  160 Dec  1 18:16 ..\r\n-rw-r--r--@ 1 agentops  wheel   59 Dec  1 18:16 app.ts\r\n"
+						}
+					}
+				],
+				"rawOutput": {
+					"output": "Created At: 2026-12-01T18:16:56-07:00\nCompleted At: 2026-12-01T18:16:56-07:00\nCommand exited with code 0.\n\nCommand output:\ntotal 8\r\ndrwxr-xr-x@ 3 agentops  wheel   96 Dec  1 18:15 .\r\ndrwxr-xr-x@ 5 agentops  wheel  160 Dec  1 18:16 ..\r\n-rw-r--r--@ 1 agentops  wheel   59 Dec  1 18:16 app.ts\r\n",
+					"exit_code": 0
+				}
+			}
+		},
+		{
+			"case": "read_url",
+			"toolCall": {
+				"toolCallId": "call_6232092404109806186",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "curl -sL https://example.com",
+				"status": "in_progress",
+				"rawInput": {
+					"CommandLine": "curl -sL https://example.com",
+					"WaitMsBeforeAsync": 10000,
+					"toolSummary": "Fetch example.com web page"
+				}
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_6232092404109806186",
+					"name": "run_command",
+					"kind": "execute",
+					"title": "curl -sL https://example.com",
+					"status": "pending",
+					"rawInput": {
+						"CommandLine": "curl -sL https://example.com",
+						"WaitMsBeforeAsync": 10000,
+						"toolSummary": "Fetch example.com web page"
+					}
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": {
+				"toolCallId": "call_6232092404109806186",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "curl -sL https://example.com",
+				"status": "completed",
+				"rawInput": {
+					"CommandLine": "curl -sL https://example.com",
+					"WaitMsBeforeAsync": 10000,
+					"toolSummary": "Fetch example.com web page"
+				},
+				"content": [
+					{
+						"type": "content",
+						"content": {
+							"type": "text",
+							"text": "Created At: 2026-12-01T18:17:08-07:00\nCompleted At: 2026-12-01T18:17:09-07:00\nCommand exited with code 0.\n\nCommand output:\n<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Example Domain</title><style>html{color-scheme:light dark;background:light-dark(#eee,#222)}body{font:16px/1.6 system-ui,sans-serif;max-width:26em;margin:auto;padding:25vh 2em 2em;text-align:center}</style></head><body><p>This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.</p><script src=/s.js></script></body></html>\r\n"
+						}
+					}
+				],
+				"rawOutput": {
+					"output": "Created At: 2026-12-01T18:17:08-07:00\nCompleted At: 2026-12-01T18:17:09-07:00\nCommand exited with code 0.\n\nCommand output:\n<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Example Domain</title><style>html{color-scheme:light dark;background:light-dark(#eee,#222)}body{font:16px/1.6 system-ui,sans-serif;max-width:26em;margin:auto;padding:25vh 2em 2em;text-align:center}</style></head><body><p>This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.</p><script src=/s.js></script></body></html>\r\n",
+					"exit_code": 0
+				}
+			}
+		},
+		{
+			"case": "web_search",
+			"toolCall": {
+				"toolCallId": "call_12658309601640419869",
+				"name": "search_web",
+				"kind": "search",
+				"title": "\"Agent Client Protocol prompt turn\" on Web",
+				"status": "in_progress",
+				"rawInput": {
+					"query": "Agent Client Protocol prompt turn"
+				}
+			},
+			"permission": null,
+			"completed": {
+				"toolCallId": "call_12658309601640419869",
+				"name": "search_web",
+				"kind": "search",
+				"title": "\"Agent Client Protocol prompt turn\" on Web",
+				"status": "completed",
+				"rawInput": {
+					"query": "Agent Client Protocol prompt turn"
+				}
+			}
+		},
+		{
+			"case": "execute",
+			"toolCall": {
+				"toolCallId": "call_8402477536189858525",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "echo CAPTURE_OK",
+				"status": "in_progress",
+				"rawInput": {
+					"CommandLine": "echo CAPTURE_OK",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "Echo CAPTURE_OK"
+				}
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_8402477536189858525",
+					"name": "run_command",
+					"kind": "execute",
+					"title": "echo CAPTURE_OK",
+					"status": "pending",
+					"rawInput": {
+						"CommandLine": "echo CAPTURE_OK",
+						"WaitMsBeforeAsync": 5000,
+						"toolSummary": "Echo CAPTURE_OK"
+					}
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": {
+				"toolCallId": "call_8402477536189858525",
+				"name": "run_command",
+				"kind": "execute",
+				"title": "echo CAPTURE_OK",
+				"status": "completed",
+				"rawInput": {
+					"CommandLine": "echo CAPTURE_OK",
+					"WaitMsBeforeAsync": 5000,
+					"toolSummary": "Echo CAPTURE_OK"
+				},
+				"content": [
+					{
+						"type": "content",
+						"content": {
+							"type": "text",
+							"text": "Created At: 2026-12-01T18:17:31-07:00\nCompleted At: 2026-12-01T18:17:31-07:00\nCommand exited with code 0.\n\nCommand output:\nCAPTURE_OK\r\n"
+						}
+					}
+				],
+				"rawOutput": {
+					"output": "Created At: 2026-12-01T18:17:31-07:00\nCompleted At: 2026-12-01T18:17:31-07:00\nCommand exited with code 0.\n\nCommand output:\nCAPTURE_OK\r\n",
+					"exit_code": 0
+				}
+			}
+		},
+		{
+			"case": "mcp",
+			"toolCall": {
+				"toolCallId": "call_6565387700451172277",
+				"name": "mcp_synth_shout",
+				"kind": "other",
+				"title": "Run mcp_synth_shout",
+				"status": "in_progress",
+				"rawInput": {
+					"text": "capture",
+					"toolSummary": "Shout capture text"
+				}
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_6565387700451172277",
+					"name": "mcp_synth_shout",
+					"kind": "other",
+					"title": "Run mcp_synth_shout",
+					"status": "pending",
+					"rawInput": {
+						"text": "capture",
+						"toolSummary": "Shout capture text"
+					}
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": {
+				"toolCallId": "call_6565387700451172277",
+				"name": "mcp_synth_shout",
+				"kind": "other",
+				"title": "Run mcp_synth_shout",
+				"status": "completed",
+				"rawInput": {
+					"text": "capture",
+					"toolSummary": "Shout capture text"
+				},
+				"content": [
+					{
+						"type": "content",
+						"content": {
+							"type": "text",
+							"text": "CAPTURE"
+						}
+					}
+				],
+				"rawOutput": "CAPTURE"
+			}
+		},
+		{
+			"case": "read_outside",
+			"toolCall": {
+				"toolCallId": "call_6917001942350380469",
+				"name": "read_file",
+				"kind": "read",
+				"title": "File ../../../../../tmp/cyrus-agy/agy-perm/outside/secret.txt",
+				"status": "in_progress",
+				"rawInput": {
+					"Path": "/tmp/cyrus-agy/agy-perm/outside/secret.txt"
+				},
+				"locations": [
+					{
+						"path": "/tmp/cyrus-agy/agy-perm/outside/secret.txt"
+					}
+				]
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "call_6917001942350380469",
+					"name": "read_file",
+					"kind": "read",
+					"title": "File ../outside/secret.txt",
+					"rawInput": {
+						"Path": "/tmp/cyrus-agy/agy-perm/outside/secret.txt"
+					},
+					"locations": [
+						{
+							"path": "/private/tmp/cyrus-agy/agy-perm/outside/secret.txt"
+						}
+					]
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": null
+		},
+		{
+			"case": "mcp_hyphenated_server",
+			"toolCall": {
+				"toolCallId": "mcp-2",
+				"name": "mcp_synth-tools_shout_loud",
+				"kind": "other",
+				"title": "Run mcp_synth-tools_shout_loud",
+				"status": "in_progress",
+				"rawInput": {
+					"text": "dash",
+					"toolSummary": "Shout text in uppercase"
+				}
+			},
+			"permission": {
+				"toolCall": {
+					"toolCallId": "mcp-2",
+					"name": "mcp_synth-tools_shout_loud",
+					"kind": "other",
+					"title": "Run mcp_synth-tools_shout_loud",
+					"rawInput": {
+						"text": "dash",
+						"toolSummary": "Shout text in uppercase"
+					}
+				},
+				"options": [
+					{
+						"optionId": "allow",
+						"name": "Allow",
+						"kind": "allow_once"
+					},
+					{
+						"optionId": "deny",
+						"name": "Deny",
+						"kind": "reject_once"
+					}
+				]
+			},
+			"completed": null
+		}
+	]
+}

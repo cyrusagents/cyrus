@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { LinearClient } from "@linear/sdk";
+import { AntigravityRunner } from "cyrus-antigravity-runner";
 import type {
 	McpServerConfig,
 	SDKMessage,
@@ -195,6 +196,7 @@ import { capRunnerStarts, SessionSemaphore } from "./RunnerConcurrency.js";
 import {
 	RunnerConfigBuilder,
 	resolveIssueMcpConfigPath,
+	runnerSupportsAutoApproval,
 } from "./RunnerConfigBuilder.js";
 import { RunnerSelectionService } from "./RunnerSelectionService.js";
 import { SharedApplicationServer } from "./SharedApplicationServer.js";
@@ -1003,7 +1005,8 @@ export class EdgeWorker extends EventEmitter {
 			session.geminiSessionId ??
 			session.codexSessionId ??
 			session.cursorSessionId ??
-			session.opencodeSessionId;
+			session.opencodeSessionId ??
+			session.antigravitySessionId;
 		if (!resumeId) throw new Error(`${label} session has no resumable runner`);
 		if (!existsSync(session.workspace.path))
 			throw new Error(`${label} workspace no longer exists`);
@@ -1274,7 +1277,7 @@ export class EdgeWorker extends EventEmitter {
 					...config,
 					// Read the current mode for new and resumed chat runners.
 					...(this.config.toolApprovalMode === "auto" &&
-						(runnerType === "claude" || runnerType === "codex") && {
+						runnerSupportsAutoApproval(runnerType) && {
 							toolApprovalMode: "auto" as const,
 						}),
 					model: this.getDefaultModelForRunner(runnerType),
@@ -5988,6 +5991,11 @@ ${taskSection}`;
 				return new CursorRunner(config);
 			case "opencode":
 				return new OpenCodeRunner(config);
+			case "antigravity":
+				// Opt-in Google Antigravity harness (official Python SDK). Operator
+				// settings (interpreter, provider, local endpoint) come from the
+				// top-level `antigravity` config block.
+				return new AntigravityRunner({ ...config, ...this.config.antigravity });
 			default:
 				throw new Error(`Unknown runner type: ${runnerType satisfies never}`);
 		}
@@ -6490,13 +6498,16 @@ ${taskSection}`;
 						? "cursor"
 						: session.opencodeSessionId
 							? "opencode"
-							: null;
+							: session.antigravitySessionId
+								? "antigravity"
+								: null;
 		const runnerSessionId =
 			session.claudeSessionId ??
 			session.geminiSessionId ??
 			session.codexSessionId ??
 			session.cursorSessionId ??
 			session.opencodeSessionId ??
+			session.antigravitySessionId ??
 			null;
 
 		const sessionSource = session.id.startsWith("github-")
@@ -7990,13 +8001,16 @@ ${input.userComment}
 		const hasCursorSession = !isNewSession && Boolean(session.cursorSessionId);
 		const hasOpenCodeSession =
 			!isNewSession && Boolean(session.opencodeSessionId);
+		const hasAntigravitySession =
+			!isNewSession && Boolean(session.antigravitySessionId);
 		const needsNewSession =
 			isNewSession ||
 			(!hasClaudeSession &&
 				!hasGeminiSession &&
 				!hasCodexSession &&
 				!hasCursorSession &&
-				!hasOpenCodeSession);
+				!hasOpenCodeSession &&
+				!hasAntigravitySession);
 
 		// Fetch system prompt based on labels
 
@@ -8041,7 +8055,7 @@ ${input.userComment}
 						? session.codexSessionId
 						: session.cursorSessionId
 							? session.cursorSessionId
-							: session.opencodeSessionId;
+							: (session.opencodeSessionId ?? session.antigravitySessionId);
 
 		console.log(
 			`[resumeAgentSession] needsNewSession=${needsNewSession}, resumeSessionId=${resumeSessionId ?? "none"}`,

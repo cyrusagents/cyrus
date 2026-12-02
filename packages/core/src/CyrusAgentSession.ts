@@ -95,6 +95,7 @@ export interface CyrusAgentSession {
 	codexSessionId?: string; // Codex-specific session ID (assigned once it initializes)
 	cursorSessionId?: string; // Cursor-specific session ID (assigned once it initializes)
 	opencodeSessionId?: string; // OpenCode-specific session ID (assigned once it initializes)
+	antigravitySessionId?: string; // Antigravity conversation ID (assigned once it initializes)
 	agentRunner?: IAgentRunner;
 	metadata?: {
 		model?: string;
@@ -115,6 +116,7 @@ export interface CyrusAgentSessionEntry {
 	codexSessionId?: string; // originated in this Codex session (if using Codex)
 	cursorSessionId?: string; // originated in this Cursor session (if using Cursor)
 	opencodeSessionId?: string; // originated in this OpenCode session (if using OpenCode)
+	antigravitySessionId?: string; // originated in this Antigravity conversation (if using Antigravity)
 	linearAgentActivityId?: string; // got assigned this ID in linear, after creation, for this 'agent activity'
 	type: "user" | "assistant" | "system" | "result";
 	content: string;
