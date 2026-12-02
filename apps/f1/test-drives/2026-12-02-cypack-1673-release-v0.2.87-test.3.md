@@ -1,7 +1,7 @@
 # CYPACK-1673: Cyrus 0.2.87-test.3 candidate verification
 
 **Date:** 2026-12-02
-**Reviewed feature source:** `1951b78c4989b715902c7247c8508ec161d08792` ([cyrus#1640](https://github.com/cyrusagents/cyrus/pull/1640))
+**Reviewed feature source:** `e0637d3247a1ca988bbea78e914076221f06d106` ([cyrus#1640](https://github.com/cyrusagents/cyrus/pull/1640))
 **Goal:** Publish an immutable OIDC test candidate containing Anthropic Agent SDK 0.3.334 and API SDK 1.16.0, and provide the exact `cyrus-core` pin required by Hosted.
 
 ## Candidate payload
@@ -13,7 +13,7 @@ The coordinated `release-cli.yml` test-channel OIDC path publishes the complete 
 ## Acceptance state
 
 - The mandatory credential-free extraction confirmed 26 standard tools and three dynamic MCP resource tools with Agent SDK 0.3.334.
-- Local verification passed dependency resolution, the full build and typecheck, and all 185 Claude runner tests before candidate preparation.
+- Local verification passed dependency resolution, a zero-advisory audit, the full build and typecheck, and all 185 Claude runner tests before candidate preparation.
 - The release workflow must repeat frozen strict install, audit, lint, build, all package/CLI tests, typecheck, package inspection, isolated bundle installation, registry verification, and clean npm 10/11/12 installs before publication succeeds.
 - Hosted must pin the exact new registry-backed core version and retain its exact-default migration and validation privacy protections.
 - Stable npm `latest` tags must remain at 0.2.86.
