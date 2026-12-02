@@ -233,6 +233,55 @@ describe("ClaudeRunner", () => {
 			});
 		});
 
+		it("adopts the SDK per-model auto-compaction policy without shadowing loaded model settings", async () => {
+			mockQuery.mockImplementation(async function* () {});
+
+			await new ClaudeRunner({
+				...defaultConfig,
+				autoMemoryDirectory: "/tmp/cyrus-memory",
+			}).start("test");
+
+			const options = mockQuery.mock.calls[0]?.[0].options;
+			expect(options.settings).toEqual({
+				autoMemoryDirectory: "/tmp/cyrus-memory",
+			});
+			expect(options.settings).not.toHaveProperty("autoCompactWindow");
+			expect(options.settings).not.toHaveProperty("modelSettings");
+			expect(options.settingSources).toEqual(["user", "project", "local"]);
+		});
+
+		it.each([
+			"resume_target_not_found",
+			"consumer_terms_review_in_terminal",
+			"consumer_terms_accept_on_web",
+		] as const)("passes the %s startup result through without classifying it as a provider error", async (startupFailureReason) => {
+			const onMessage = vi.fn();
+			const onComplete = vi.fn();
+			const onError = vi.fn();
+			const startupResult = {
+				type: "result",
+				subtype: "error_during_execution",
+				is_error: true,
+				errors: ["Claude Code could not start."],
+				startup_failure_reason: startupFailureReason,
+				session_id: "startup-session",
+			} as SDKMessage;
+			mockQuery.mockImplementation(async function* () {
+				yield startupResult;
+			});
+
+			await new ClaudeRunner({
+				...defaultConfig,
+				onComplete,
+				onError,
+				onMessage,
+			}).start("test");
+
+			expect(onMessage).toHaveBeenCalledExactlyOnceWith(startupResult);
+			expect(onComplete).toHaveBeenCalledExactlyOnceWith([startupResult]);
+			expect(onError).not.toHaveBeenCalled();
+		});
+
 		it("should allow ambient MCP configuration when strict mode is disabled", async () => {
 			const nonStrictRunner = new ClaudeRunner({
 				...defaultConfig,

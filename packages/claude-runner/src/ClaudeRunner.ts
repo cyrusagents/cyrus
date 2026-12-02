@@ -798,6 +798,12 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					...(this.config.sessionStore && {
 						sessionStore: this.config.sessionStore,
 					}),
+					// Deliberately do not set settings.autoCompactWindow or
+					// settings.modelSettings here. Cyrus adopts Claude Code's
+					// per-model auto-compaction policy (near 400K for most current
+					// 1M models as of SDK 0.3.334). Operators who need a 1M window
+					// can retain it through their loaded Claude modelSettings; Cyrus
+					// must not shadow that supported settings-file override.
 					...(this.config.autoMemoryDirectory && {
 						settings: {
 							autoMemoryDirectory: this.config.autoMemoryDirectory,
