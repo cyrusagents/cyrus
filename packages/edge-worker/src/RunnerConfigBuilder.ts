@@ -35,6 +35,7 @@ export interface IMcpConfigProvider {
 		repoId: string,
 		linearWorkspaceId: string,
 		parentSessionId?: string,
+		repositoryIds?: string[],
 	): Record<string, McpServerConfig>;
 	buildMergedMcpConfigPath(
 		repositories: RepositoryConfig | RepositoryConfig[],
@@ -444,10 +445,14 @@ export class RunnerConfigBuilder {
 		const resolvedWorkspaceId =
 			input.linearWorkspaceId ??
 			input.requireLinearWorkspaceId(input.repository);
+		const sessionRepositoryIds = (input.session.repositories ?? []).map(
+			(r) => r.repositoryId,
+		);
 		const mcpConfig = this.mcpConfigProvider.buildMcpConfig(
 			input.repository.id,
 			resolvedWorkspaceId,
 			input.sessionId,
+			sessionRepositoryIds.length > 0 ? sessionRepositoryIds : undefined,
 		);
 		// Repo-override vs platform-default resolution for MCP config paths:
 		//   - If the routed repo has its own `allowedTools` override, it

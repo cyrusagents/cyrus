@@ -1,4 +1,10 @@
 import {
+	azureDevOpsRepoMatchesTag,
+	formatAzureDevOpsUrl,
+	parseAzureDevOpsUrl,
+	sameAzureDevOpsRepo,
+} from "cyrus-azure-devops-event-transport";
+import {
 	AgentActivitySignal,
 	type AgentSessionCreatedWebhook,
 	type AgentSessionPromptedWebhook,
@@ -422,13 +428,14 @@ export class RepositoryRouter {
 
 					let isMatch = false;
 
-					// Match by GitHub/GitLab URL path segment (e.g., "org/repo-name" or "repo-name")
+					// Match by GitHub/GitLab/Azure DevOps URL path segment (e.g., "org/repo-name" or "repo-name")
 					// Use endsWith to avoid substring false positives (e.g., "cyrus" matching "cyrus-hosted")
 					if (
 						repo.githubUrl?.endsWith(`/${repoTag.repo}`) ||
 						repo.githubUrl?.endsWith(`/${repoTag.repo}.git`) ||
 						repo.gitlabUrl?.endsWith(`/${repoTag.repo}`) ||
-						repo.gitlabUrl?.endsWith(`/${repoTag.repo}.git`)
+						repo.gitlabUrl?.endsWith(`/${repoTag.repo}.git`) ||
+						azureDevOpsRepoMatchesTag(repo.azureDevOpsUrl, repoTag.repo)
 					) {
 						this.logger.debug(
 							`Matched repo tag "${repoTag.repo}" to repository ${repo.name} via hosting URL`,
@@ -586,7 +593,7 @@ export class RepositoryRouter {
 
 				const fullIssue = await issueTracker.fetchIssue(issueId);
 				const project = await fullIssue?.project;
-				if (!project || !project.name) {
+				if (!project?.name) {
 					this.logger.debug(
 						`No project name found for issue ${issueId} in repository ${repo.name}`,
 					);
@@ -655,9 +662,15 @@ export class RepositoryRouter {
 		}
 
 		// Create repository options
-		const options = workspaceRepos.map((repo) => ({
-			value: repo.githubUrl || repo.gitlabUrl || repo.name,
-		}));
+		const options = workspaceRepos.map((repo) => {
+			const ado = parseAzureDevOpsUrl(repo.azureDevOpsUrl);
+			return {
+				value:
+					repo.githubUrl ||
+					repo.gitlabUrl ||
+					(ado ? formatAzureDevOpsUrl(ado) : repo.name),
+			};
+		});
 
 		// Post elicitation activity
 		try {
@@ -749,6 +762,7 @@ export class RepositoryRouter {
 			(repo) =>
 				repo.githubUrl === reply ||
 				repo.gitlabUrl === reply ||
+				sameAzureDevOpsRepo(reply, repo.azureDevOpsUrl) ||
 				repo.name === reply,
 		);
 

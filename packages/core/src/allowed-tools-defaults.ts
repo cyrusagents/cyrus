@@ -86,6 +86,7 @@ export const LINEAR_DEFAULT_ALLOWED_TOOLS = [
 	// follow-up messages to Slack while working on an issue.
 	"mcp__linear",
 	"mcp__plane",
+	"mcp__azure-devops",
 	"mcp__cyrus-tools",
 	"mcp__cyrus-docs",
 	"mcp__slack",
@@ -204,6 +205,7 @@ export const GITHUB_DEFAULT_ALLOWED_TOOLS = [
 	"mcp__linear",
 	"mcp__cyrus-tools",
 	"mcp__cyrus-docs",
+	"mcp__azure-devops",
 ] as const;
 
 /**

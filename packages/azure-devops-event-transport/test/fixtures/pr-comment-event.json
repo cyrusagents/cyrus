@@ -1,0 +1,48 @@
+{
+	"subscriptionId": "00000000-0000-0000-0000-000000000001",
+	"notificationId": 3,
+	"id": "00000000-0000-0000-0000-000000000002",
+	"eventType": "ms.vss-code.git-pullrequest-comment-event",
+	"publisherId": "tfs",
+	"resource": {
+		"comment": {
+			"id": 2,
+			"parentCommentId": 1,
+			"author": {
+				"displayName": "Jamal Hartnett",
+				"id": "54d125f7-69f7-4191-904f-c5b96b6261c8",
+				"uniqueName": "jamal@acme.example"
+			},
+			"content": "@<6A3B1D2E-0000-4000-8000-0000000000BB> please add tests",
+			"publishedDate": "2026-12-01T12:00:00Z",
+			"commentType": "text",
+			"_links": {
+				"self": {
+					"href": "https://dev.azure.com/acme/_apis/git/repositories/4bc14d40-c903-45e2-872e-0462c7748079/pullRequests/7/threads/11/comments/2"
+				},
+				"repository": {
+					"href": "https://dev.azure.com/acme/_apis/git/repositories/4bc14d40-c903-45e2-872e-0462c7748079"
+				},
+				"threads": {
+					"href": "https://dev.azure.com/acme/_apis/git/repositories/4bc14d40-c903-45e2-872e-0462c7748079/pullRequests/7/threads/11"
+				}
+			}
+		},
+		"pullRequest": {
+			"repository": {
+				"id": "4bc14d40-c903-45e2-872e-0462c7748079",
+				"name": "frontend",
+				"remoteUrl": "https://acme@dev.azure.com/acme/Web/_git/frontend",
+				"project": {
+					"id": "6ce954b1-ce1f-45d1-b94d-e6bf2464ba2c",
+					"name": "Web"
+				}
+			},
+			"pullRequestId": 7,
+			"status": "active",
+			"title": "Add login form",
+			"sourceRefName": "refs/heads/feature/login",
+			"targetRefName": "refs/heads/main"
+		}
+	}
+}

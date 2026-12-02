@@ -2,6 +2,10 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+	formatAzureDevOpsUrl,
+	parseAzureDevOpsUrl,
+} from "cyrus-azure-devops-event-transport";
+import {
 	type BaseBranchResolution,
 	type Comment,
 	type GuidanceRule,
@@ -608,11 +612,14 @@ export class PromptBuilder {
 			const routingMethods: string[] = [];
 
 			// Description tag routing (always available)
+			const ado = parseAzureDevOpsUrl(repo.azureDevOpsUrl);
 			const repoIdentifier = repo.githubUrl
 				? repo.githubUrl.replace("https://github.com/", "")
 				: repo.gitlabUrl
 					? repo.gitlabUrl.replace(/https?:\/\/[^/]+\//, "")
-					: repo.name;
+					: ado
+						? `${ado.project}/${ado.repo}`
+						: repo.name;
 			routingMethods.push(
 				`    - Description tag: \`[repo=${repoIdentifier}]\` or \`[repo=${repoIdentifier}#branch]\` for base branch override`,
 			);
@@ -644,6 +651,7 @@ export class PromptBuilder {
 			return `  <repository name="${repo.name}"${currentMarker}>
     <github_url>${repo.githubUrl || "N/A"}</github_url>
     <gitlab_url>${repo.gitlabUrl || "N/A"}</gitlab_url>
+    <azure_devops_url>${ado ? formatAzureDevOpsUrl(ado) : "N/A"}</azure_devops_url>
     <routing_methods>
 ${routingMethods.join("\n")}
     </routing_methods>

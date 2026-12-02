@@ -707,6 +707,7 @@ Each repository configuration includes these required fields:
 - `baseBranch` - Default branch for the repository (e.g., "main")
 - `githubUrl` - GitHub repository URL (e.g., `"https://github.com/org/repo"`) — used for webhook matching and routing
 - `gitlabUrl` - GitLab repository URL (e.g., `"https://gitlab.com/group/project"`) — used for webhook matching and routing
+- `azureDevOpsUrl` - Azure Repos repository URL (`https://dev.azure.com/{org}/{project}/_git/{repo}`) — used for webhook matching, routing and PR tooling. See [GIT_AZURE_DEVOPS.md](GIT_AZURE_DEVOPS.md).
 - `workspaceBaseDir` - Directory for git worktrees
 - `isActive` - Whether the repository is active
 - `linearWorkspaceId` - Linear workspace UUID (references a key in `linearWorkspaces`)

@@ -64,6 +64,11 @@ class RepositoryBuilder {
 		return this;
 	}
 
+	withAzureDevOpsUrl(url: string): this {
+		this.config.azureDevOpsUrl = url;
+		return this;
+	}
+
 	asCatchAll(): this {
 		this.config.teamKeys = undefined;
 		this.config.routingLabels = undefined;
@@ -549,6 +554,35 @@ describe("RepositoryRouter", () => {
 				// Then: Should select cyrus repo via description-tag routing
 				expectRouting(result).shouldSelectRepositoryVia(
 					cyrusRepo,
+					"description-tag",
+				);
+			});
+
+			it("should route to repository when tag matches an Azure DevOps project/repo", async () => {
+				const adoRepo = env
+					.repository("repo-ado", "Frontend")
+					.inWorkspace("default-workspace")
+					.withAzureDevOpsUrl("https://dev.azure.com/acme/Web/_git/frontend")
+					.build();
+				const otherRepo = env
+					.repository("repo-2", "Other Repo")
+					.inWorkspace("default-workspace")
+					.withGithubUrl("https://github.com/org/other-repo")
+					.build();
+				env.issueHasDescription("issue-1", "Fix it [repo=Web/frontend]");
+				const webhook = env
+					.webhook()
+					.inWorkspace("default-workspace")
+					.forIssue("issue-1", "TEST-123")
+					.build();
+
+				const result = await env.router.determineRepositoryForWebhook(webhook, [
+					otherRepo,
+					adoRepo,
+				]);
+
+				expectRouting(result).shouldSelectRepositoryVia(
+					adoRepo,
 					"description-tag",
 				);
 			});
@@ -1489,6 +1523,52 @@ describe("RepositoryRouter", () => {
 				});
 			});
 
+			it("should use Azure DevOps URL as option value when no GitHub/GitLab URL", async () => {
+				const repo = env
+					.repository("repo-1", "ADO Repo")
+					.withAzureDevOpsUrl("https://dev.azure.com/acme/Web/_git/frontend")
+					.build();
+
+				const webhook = env.webhook().build();
+
+				await env.router.elicitUserRepositorySelection(webhook, [repo]);
+
+				expect(env.mockLinearClient.createAgentActivity).toHaveBeenCalledWith(
+					expect.objectContaining({
+						signalMetadata: {
+							options: [
+								{ value: "https://dev.azure.com/acme/Web/_git/frontend" },
+							],
+						},
+					}),
+				);
+			});
+
+			it("should not leak credentials embedded in the Azure DevOps URL", async () => {
+				const repo = env
+					.repository("repo-1", "ADO Repo")
+					.withAzureDevOpsUrl(
+						"https://user:secret@dev.azure.com/acme/Web/_git/frontend",
+					)
+					.build();
+
+				const webhook = env.webhook().withSession("session-1").build();
+
+				await env.router.elicitUserRepositorySelection(webhook, [repo]);
+
+				const call = env.mockLinearClient.createAgentActivity.mock.calls[0]![0];
+				expect(JSON.stringify(call)).not.toContain("secret");
+				expect(call.signalMetadata.options).toEqual([
+					{ value: "https://dev.azure.com/acme/Web/_git/frontend" },
+				]);
+
+				const result = await env.router.selectRepositoryFromResponse(
+					"session-1",
+					"https://dev.azure.com/acme/Web/_git/frontend",
+				);
+				expect(result).toBe(repo);
+			});
+
 			it("should use repository name as option value when GitHub URL not available", async () => {
 				// Given: Repository without GitHub URL
 				const repo = env.repository("repo-1", "Local Repo").build(); // No GitHub URL
@@ -1598,6 +1678,28 @@ describe("RepositoryRouter", () => {
 				);
 
 				// Then: Should return backend repository
+				expect(result).toBe(repo2);
+			});
+
+			it("should find and return repository matching Azure DevOps URL selection", async () => {
+				const repo1 = env
+					.repository("repo-1", "Frontend")
+					.withAzureDevOpsUrl("https://dev.azure.com/acme/Web/_git/frontend")
+					.build();
+
+				const repo2 = env
+					.repository("repo-2", "Backend")
+					.withAzureDevOpsUrl("https://dev.azure.com/acme/Web/_git/backend")
+					.build();
+
+				const webhook = env.webhook().withSession("session-1").build();
+				await env.router.elicitUserRepositorySelection(webhook, [repo1, repo2]);
+
+				const result = await env.router.selectRepositoryFromResponse(
+					"session-1",
+					"https://dev.azure.com/acme/Web/_git/backend",
+				);
+
 				expect(result).toBe(repo2);
 			});
 

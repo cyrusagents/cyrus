@@ -1,0 +1,46 @@
+# Cyrus built from this repo's source (Azure DevOps dev build).
+# Build context: repo root  (see docker-compose.yml)
+FROM node:22-bookworm
+
+# git/gh: worktrees e PRs; ripgrep/jq: usados pelo Claude Code nas sessões
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates curl gnupg ripgrep jq \
+ && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+      -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
+ && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+      > /etc/apt/sources.list.d/github-cli.list \
+ && apt-get update && apt-get install -y --no-install-recommends gh \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force \
+ && corepack enable
+
+WORKDIR /opt/cyrus-src
+COPY . .
+
+# Checkout no Windows (core.symlinks=false) vira os symlinks do git em arquivos-texto
+# com o caminho do alvo; recria os que o edge-worker usa em runtime.
+RUN cd packages/edge-worker/cyrus-skills-plugin/skills \
+ && for f in *; do \
+      if [ -f "$f" ] && [ "$(wc -l < "$f")" -le 1 ]; then \
+        t="$(cat "$f")"; rm "$f"; ln -s "$t" "$f"; \
+      fi; \
+    done
+
+RUN corepack pnpm install --frozen-lockfile \
+ && corepack pnpm -r --filter '!@cyrus/electron' build \
+ && chmod +x apps/cli/dist/src/app.js \
+ && ln -s /opt/cyrus-src/apps/cli/dist/src/app.js /usr/local/bin/cyrus
+
+COPY --from=selfhost entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY --from=selfhost ado-dev-add-repo.sh /usr/local/bin/ado-dev-add-repo
+RUN chmod +x /usr/local/bin/ado-dev-add-repo
+
+# Claude Code recusa modo sem permissões como root -> roda como usuário "node"
+USER node
+WORKDIR /home/node
+RUN mkdir -p /home/node/.cyrus
+
+EXPOSE 3456
+ENTRYPOINT ["bash", "/usr/local/bin/entrypoint.sh"]
+CMD ["cyrus"]

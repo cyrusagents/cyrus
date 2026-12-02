@@ -1,0 +1,38 @@
+{
+	"name": "cyrus-azure-devops-event-transport",
+	"version": "0.2.86",
+	"description": "Azure DevOps (Azure Repos) webhook transport, REST client and MCP tools for Cyrus",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/cyrusagents/cyrus.git",
+		"directory": "packages/azure-devops-event-transport"
+	},
+	"type": "module",
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"files": [
+		"dist",
+		"THIRD_PARTY_NOTICES.md"
+	],
+	"scripts": {
+		"build": "tsgo",
+		"dev": "tsgo --watch",
+		"typecheck": "tsgo --noEmit",
+		"test": "vitest",
+		"test:run": "vitest run --passWithNoTests"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "^1.32.2",
+		"cyrus-core": "workspace:*",
+		"fastify": "^5.12.7",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@types/node": "^20.0.0",
+		"@typescript/native-preview": "7.0.0-dev.20260707.2",
+		"vitest": "^4.1.12"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

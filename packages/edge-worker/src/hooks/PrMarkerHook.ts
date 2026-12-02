@@ -33,6 +33,7 @@ export interface PrMarkerProvider {
 
 /**
  * Append the marker to a body, preserving a single trailing newline.
+ * Keep in sync with appendMarker in packages/azure-devops-event-transport/src/marker.ts.
  * Idempotent: returns the original body when the marker is already present.
  */
 export function appendMarker(body: string | null | undefined): string {

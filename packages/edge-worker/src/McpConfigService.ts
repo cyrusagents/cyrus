@@ -36,6 +36,15 @@ export interface McpConfigServiceDeps {
 	getTrackerMcpServers?: (
 		workspaceId: string,
 	) => Record<string, McpServerConfig> | undefined;
+	/**
+	 * MCP servers owned by the session's repositories (e.g. the Azure DevOps
+	 * tools server for repos with `azureDevOpsUrl`). Merged for every session,
+	 * with or without a Linear token. Built-in servers (linear, cyrus-tools,
+	 * cyrus-docs, tracker servers) always take precedence on key collisions.
+	 */
+	getRepositoryMcpServers?: (
+		repositoryIds: string[],
+	) => Record<string, McpServerConfig> | undefined;
 }
 
 /**
@@ -75,6 +84,7 @@ export class McpConfigService {
 		repoId: string,
 		linearWorkspaceId: string,
 		parentSessionId?: string,
+		repositoryIds: string[] = [repoId],
 	): Record<string, McpServerConfig> {
 		const contextId = this.buildContextId(repoId, parentSessionId);
 
@@ -84,6 +94,7 @@ export class McpConfigService {
 		if (!linearToken || !issueTracker?.getClient) {
 			// CLI platform mode — no Linear client available, return config without cyrus-tools
 			const mcpConfig: Record<string, McpServerConfig> = {
+				...this.deps.getRepositoryMcpServers?.(repositoryIds),
 				"cyrus-docs": {
 					type: "http",
 					url: "https://atcyrus.com/docs/mcp",
@@ -113,6 +124,7 @@ export class McpConfigService {
 		// Workspace-level MCP servers — configured once regardless of repo count
 		// https://linear.app/docs/mcp
 		const mcpConfig: Record<string, McpServerConfig> = {
+			...this.deps.getRepositoryMcpServers?.(repositoryIds),
 			linear: {
 				type: "http",
 				url: "https://mcp.linear.app/mcp",

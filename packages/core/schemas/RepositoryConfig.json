@@ -21,6 +21,9 @@
 		"gitlabUrl": {
 			"type": "string"
 		},
+		"azureDevOpsUrl": {
+			"type": "string"
+		},
 		"linearWorkspaceId": {
 			"type": "string"
 		},

@@ -197,6 +197,7 @@ For reliable cross-repository routing, prefer Description Tags as they are expli
   <repository name="Frontend App" (current)>
     <github_url>https://github.com/myorg/frontend-app</github_url>
     <gitlab_url>N/A</gitlab_url>
+    <azure_devops_url>N/A</azure_devops_url>
     <routing_methods>
     - Description tag: \`[repo=myorg/frontend-app]\` or \`[repo=myorg/frontend-app#branch]\` for base branch override
     - Routing labels: "frontend", "ui"
@@ -206,6 +207,144 @@ For reliable cross-repository routing, prefer Description Tags as they are expli
   <repository name="Backend API">
     <github_url>https://github.com/myorg/backend-api</github_url>
     <gitlab_url>N/A</gitlab_url>
+    <azure_devops_url>N/A</azure_devops_url>
+    <routing_methods>
+    - Description tag: \`[repo=myorg/backend-api]\` or \`[repo=myorg/backend-api#branch]\` for base branch override
+    - Routing labels: "backend", "api"
+    - Team keys: "BE" (create issue in this team)
+    - Project keys: "API Project" (add issue to this project)
+    </routing_methods>
+  </repository>
+</available_repositories>
+</repository_routing_context>
+
+<user_comment>
+Orchestrate this cross-repo feature
+</user_comment>`)
+			.expectPromptType("label-based")
+			.expectComponents("issue-context", "user-comment")
+			.verify();
+	});
+
+	it("should include Azure DevOps URL and project/repo identifier in routing context", async () => {
+		const frontendRepo = {
+			id: "repo-frontend-123",
+			name: "Frontend App",
+			repositoryPath: "/test/frontend",
+			workspaceBaseDir: "/test/workspace",
+			linearWorkspaceId: "test-workspace-2",
+
+			baseBranch: "main",
+			azureDevOpsUrl: "https://dev.azure.com/acme/Web/_git/frontend",
+			routingLabels: ["frontend", "ui"],
+			teamKeys: ["FE"],
+			labelPrompts: {
+				orchestrator: { labels: ["Orchestrator"] },
+			},
+		};
+
+		const backendRepo = {
+			id: "repo-backend-456",
+			name: "Backend API",
+			repositoryPath: "/test/backend",
+			workspaceBaseDir: "/test/workspace",
+			linearWorkspaceId: "test-workspace-2",
+
+			baseBranch: "main",
+			githubUrl: "https://github.com/myorg/backend-api",
+			routingLabels: ["backend", "api"],
+			teamKeys: ["BE"],
+			projectKeys: ["API Project"],
+		};
+
+		const worker = createTestWorker([frontendRepo, backendRepo]);
+
+		const session = {
+			issueId: "issue-456",
+			workspace: { path: "/test" },
+			metadata: {},
+		};
+
+		const issue = {
+			id: "issue-456",
+			identifier: "FE-200",
+			title: "Cross-repo feature",
+			description: "Add feature spanning frontend and backend",
+		};
+
+		await scenario(worker)
+			.newSession()
+			.assignmentBased()
+			.withSession(session)
+			.withIssue(issue)
+			.withRepository(frontendRepo)
+			.withUserComment("Orchestrate this cross-repo feature")
+			.withLabels("Orchestrator")
+			.expectUserPrompt(`<git_context>
+<repository>Frontend App</repository>
+<base_branch>main</base_branch>
+</git_context>
+
+<linear_issue>
+<id>issue-456</id>
+<identifier>FE-200</identifier>
+<title>Cross-repo feature</title>
+<description>Add feature spanning frontend and backend</description>
+<url></url>
+<assignee>
+<linear_id></linear_id>
+<linear_display_name></linear_display_name>
+<linear_profile_url></linear_profile_url>
+<github_username></github_username>
+<github_user_id></github_user_id>
+<github_noreply_email></github_noreply_email>
+</assignee>
+</linear_issue>
+
+<workspace_context>
+<teams>
+
+</teams>
+<labels>
+
+</labels>
+</workspace_context>
+
+<repository_routing_context>
+<description>
+When creating sub-issues that should be handled in a DIFFERENT repository, use one of these routing methods.
+
+**IMPORTANT - Routing Priority Order:**
+The system evaluates routing methods in this strict priority order. The FIRST match wins:
+
+1. **Description Tag (Priority 1 - Highest, Recommended)**: Add \`[repo=repo-name]\` to the sub-issue description.
+   - Multiple repos: \`[repo=repo1]\` and \`[repo=repo2]\`, or \`repos=repo1,repo2\`
+   - Base branch override: \`[repo=repo-name#branch-name]\` to target a specific branch instead of the default
+   - Unbracketed syntax also works: \`repo=repo-name\` or \`repo=repo-name#branch\`
+   - Agent selector: \`[agent=claude|gemini|codex|cursor|opencode]\` to choose the execution harness
+   - Linear label selector: \`<provider>/<model>\` (for example \`openai/gpt-5.5\`) to choose both harness and model. For OpenCode, use \`opencode/<provider>/<model>\` (for example \`opencode/openai/gpt-5.5\`).
+2. **Routing Labels (Priority 2)**: Apply a label configured to route to the target repository.
+3. **Project Assignment (Priority 3)**: Add the issue to a project that routes to the target repository.
+4. **Team Selection (Priority 4 - Lowest)**: Create the issue in a Linear team that routes to the target repository.
+
+For reliable cross-repository routing, prefer Description Tags as they are explicit and unambiguous.
+</description>
+
+<available_repositories>
+  <repository name="Frontend App" (current)>
+    <github_url>N/A</github_url>
+    <gitlab_url>N/A</gitlab_url>
+    <azure_devops_url>https://dev.azure.com/acme/Web/_git/frontend</azure_devops_url>
+    <routing_methods>
+    - Description tag: \`[repo=Web/frontend]\` or \`[repo=Web/frontend#branch]\` for base branch override
+    - Routing labels: "frontend", "ui"
+    - Team keys: "FE" (create issue in this team)
+    </routing_methods>
+  </repository>
+  <repository name="Backend API">
+    <github_url>https://github.com/myorg/backend-api</github_url>
+    <gitlab_url>N/A</gitlab_url>
+    <azure_devops_url>N/A</azure_devops_url>
     <routing_methods>
     - Description tag: \`[repo=myorg/backend-api]\` or \`[repo=myorg/backend-api#branch]\` for base branch override
     - Routing labels: "backend", "api"

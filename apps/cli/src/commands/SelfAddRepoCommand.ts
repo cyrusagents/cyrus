@@ -1,8 +1,15 @@
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as readline from "node:readline";
+import {
+	AZURE_DEVOPS_CREDENTIAL_HELPER,
+	AZURE_DEVOPS_CREDENTIAL_KEYS,
+	ensureAzureDevOpsCredentialHelper,
+	formatAzureDevOpsUrl,
+	parseAzureDevOpsUrl,
+} from "cyrus-azure-devops-event-transport";
 import {
 	DEFAULT_BASE_BRANCH,
 	DEFAULT_CONFIG_FILENAME,
@@ -97,6 +104,21 @@ export class SelfAddRepoCommand extends BaseCommand {
 		}
 	}
 
+	/**
+	 * Persist the env-backed Azure DevOps credential helper in the repo's local
+	 * git config. Idempotent; exits with the real error message on failure.
+	 */
+	private installAdoCredentialHelper(repositoryPath: string): void {
+		try {
+			ensureAzureDevOpsCredentialHelper(repositoryPath);
+		} catch (error) {
+			this.logError(
+				`Failed to install the Azure DevOps credential helper in ${repositoryPath}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			process.exit(1);
+		}
+	}
+
 	async execute(args: string[]): Promise<void> {
 		// Parse flags
 		let customLabels: string[] | null = null;
@@ -148,10 +170,13 @@ export class SelfAddRepoCommand extends BaseCommand {
 			}
 
 			// Extract repo name from URL
-			const repoName = url
-				.split("/")
-				.pop()
-				?.replace(/\.git$/, "");
+			const adoRef = parseAzureDevOpsUrl(url);
+			const repoName = adoRef
+				? adoRef.repo
+				: url
+						.split("/")
+						.pop()
+						?.replace(/\.git$/, "");
 			if (!repoName) {
 				this.logError("Could not extract repo name from URL");
 				process.exit(1);
@@ -232,13 +257,47 @@ export class SelfAddRepoCommand extends BaseCommand {
 
 			if (existsSync(repositoryPath)) {
 				console.log(`Repository already exists at ${repositoryPath}`);
+				if (adoRef) {
+					// Idempotent: repairs the helper when re-running on an existing clone
+					this.installAdoCredentialHelper(repositoryPath);
+				}
 			} else {
+				if (adoRef && !process.env.AZURE_DEVOPS_PAT) {
+					console.warn(
+						"Warning: AZURE_DEVOPS_PAT is not set. The Azure DevOps credential helper only answers when it is set, so cloning private repositories will fail.",
+					);
+				}
 				console.log(`Cloning ${url}...`);
 				try {
-					execSync(`git clone ${url} ${repositoryPath}`, { stdio: "inherit" });
+					if (adoRef) {
+						// Use the env-backed helper for the clone itself; it is
+						// persisted in the repo's local config right after.
+						execFileSync(
+							"git",
+							[
+								...AZURE_DEVOPS_CREDENTIAL_KEYS.flatMap((key) => [
+									"-c",
+									`${key}=`,
+									"-c",
+									`${key}=${AZURE_DEVOPS_CREDENTIAL_HELPER}`,
+								]),
+								"clone",
+								url,
+								repositoryPath,
+							],
+							{ stdio: "inherit" },
+						);
+					} else {
+						execSync(`git clone ${url} ${repositoryPath}`, {
+							stdio: "inherit",
+						});
+					}
 				} catch {
 					this.logError("Failed to clone repository");
 					process.exit(1);
+				}
+				if (adoRef) {
+					this.installAdoCredentialHelper(repositoryPath);
 				}
 			}
 
@@ -264,7 +323,10 @@ export class SelfAddRepoCommand extends BaseCommand {
 				routingLabels,
 			};
 
-			if (url.includes("gitlab.com") || url.includes("gitlab.")) {
+			const ado = adoRef;
+			if (ado) {
+				repoConfig.azureDevOpsUrl = formatAzureDevOpsUrl(ado);
+			} else if (url.includes("gitlab.com") || url.includes("gitlab.")) {
 				repoConfig.gitlabUrl = url.replace(/\.git$/, "");
 			} else if (url.includes("github.com")) {
 				repoConfig.githubUrl = url.replace(/\.git$/, "");

@@ -1,0 +1,40 @@
+services:
+  cyrus:
+    # Build a partir do código deste repo (raiz = ..).
+    # Para usar a versão do npm: context ".", sem dockerfile/additional_contexts.
+    build:
+      context: ..
+      dockerfile: selfhost/Dockerfile.dev
+      additional_contexts:
+        selfhost: .
+    image: cyrus-selfhost:local
+    container_name: cyrus
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LINEAR_DIRECT_WEBHOOKS: "true"
+      CYRUS_SERVER_PORT: "3456"
+    ports:
+      - "3456:3456"
+    volumes:
+      # config.json, tokens Linear, repos clonados e worktrees
+      - cyrus-data:/home/node/.cyrus
+      # sessões/config do Claude Code
+      - claude-data:/home/node/.claude
+
+  # Túnel público para os webhooks do Linear (opcional: docker compose --profile ngrok up -d)
+  ngrok:
+    image: ngrok/ngrok:latest
+    profiles: ["ngrok"]
+    restart: unless-stopped
+    command: ["http", "cyrus:3456", "--url=${NGROK_DOMAIN}"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    ports:
+      - "4040:4040"
+    depends_on:
+      - cyrus
+
+volumes:
+  cyrus-data:
+  claude-data:

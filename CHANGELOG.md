@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Azure DevOps (Azure Repos) support: Cyrus can push to Azure Repos, open and update pull requests, and answer pull request comments that mention its account. `cyrus self-add-repo` also accepts Azure DevOps repository URLs. See `docs/GIT_AZURE_DEVOPS.md`.
+
 ## [0.2.86] - 2026-11-25
 
 ### Added

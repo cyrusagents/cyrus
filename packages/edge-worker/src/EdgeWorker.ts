@@ -5,6 +5,18 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { LinearClient } from "@linear/sdk";
+import {
+	AzureDevOpsApiClient,
+	type AzureDevOpsCommentRef,
+	AzureDevOpsCommentService,
+	AzureDevOpsEventTransport,
+	type AzureDevOpsPrCommentPayload,
+	azureDevOpsToolsMcpServerConfig,
+	ensureAzureDevOpsCredentialHelper,
+	formatAzureDevOpsUrl,
+	PatTokenProvider,
+	parseAzureDevOpsUrl,
+} from "cyrus-azure-devops-event-transport";
 import type {
 	McpServerConfig,
 	SDKMessage,
@@ -166,6 +178,12 @@ import { ActivityPoster } from "./ActivityPoster.js";
 import { AgentSessionManager } from "./AgentSessionManager.js";
 import { AskUserQuestionHandler } from "./AskUserQuestionHandler.js";
 import { AttachmentService } from "./AttachmentService.js";
+import {
+	type AzureDevOpsBotIdentity,
+	type AzureDevOpsCommentDecision,
+	AzureDevOpsPrCommentRouter,
+	lastAssistantText,
+} from "./AzureDevOpsPrCommentRouter.js";
 import type { ChatRepositoryProvider } from "./ChatRepositoryProvider.js";
 import { LiveChatRepositoryProvider } from "./ChatRepositoryProvider.js";
 import type { ChatSessionHandlerDeps } from "./ChatSessionHandler.js";
@@ -226,6 +244,16 @@ type CyrusToolsMcpContext = {
 	contextId?: string;
 };
 
+/** Escape text for an XML element body in prompt context blocks. */
+function escapeXml(value: string): string {
+	return value
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;")
+		.replace(/'/g, "&apos;");
+}
+
 /**
  * Unified edge worker that **orchestrates**
  *   capturing Linear webhooks,
@@ -245,6 +273,16 @@ export class EdgeWorker extends EventEmitter {
 	private gitHubEventTransport: GitHubEventTransport | null = null; // GitHub event transport for forwarded GitHub webhooks
 	private gitHubAppTokenProvider: GitHubAppTokenProvider | null = null; // Self-hosted GitHub App token minting
 	private gitLabEventTransport: GitLabEventTransport | null = null; // GitLab event transport for forwarded GitLab webhooks
+	private azureDevOpsEventTransport: AzureDevOpsEventTransport | null = null; // Azure DevOps PR comment webhooks (AZURE_DEVOPS_* env vars)
+	private azureDevOpsClients = new Map<string, AzureDevOpsApiClient>(); // keyed by org
+	private azureDevOpsIdentities = new Map<string, AzureDevOpsBotIdentity>(); // keyed by org
+	private azureDevOpsCommentService = new AzureDevOpsCommentService((org) =>
+		this.requireAzureDevOpsClient(org),
+	);
+	private azureDevOpsCommentRouter = new AzureDevOpsPrCommentRouter({
+		getBotIdentity: (org) => this.getAzureDevOpsBotIdentity(org),
+		getRepositories: () => this.repositories.values(),
+	});
 	private slackEventTransport: SlackEventTransport | null = null;
 	private zulipEventTransport: ZulipEventTransport | null = null;
 	private planeIssueTracker: PlaneIssueTrackerService | null = null; // Plane agent runs (PLANE_* env vars)
@@ -557,6 +595,7 @@ export class EdgeWorker extends EventEmitter {
 				this.repositories.set(repo.id, resolvedRepo);
 			}
 		}
+		this.ensureAzureDevOpsGitAuth(this.repositories.values());
 
 		// Initialize issue trackers per workspace (one per workspace, not per repo)
 		if (config.linearWorkspaces) {
@@ -644,6 +683,8 @@ export class EdgeWorker extends EventEmitter {
 				this.planeIssueTracker?.workspaceKey === workspaceId
 					? { plane: this.planeIssueTracker.toolsMcpServerConfig() }
 					: undefined,
+			getRepositoryMcpServers: (repositoryIds) =>
+				this.getAzureDevOpsMcpServers(repositoryIds),
 		});
 		this.runnerConfigBuilder = new RunnerConfigBuilder(
 			this.toolPermissionResolver,
@@ -901,6 +942,25 @@ export class EdgeWorker extends EventEmitter {
 		// for webhook URL verification to succeed.
 		this.registerGitHubEventTransport();
 		this.registerGitLabEventTransport();
+		this.registerAzureDevOpsEventTransport();
+		const adoRepos = [...this.repositories.values()].filter(
+			(r) => r.azureDevOpsUrl,
+		);
+		if (adoRepos.length > 0 && !this.getAzureDevOpsPat()) {
+			this.logger.warn(
+				`AZURE_DEVOPS_PAT is not set: Azure DevOps repos (${adoRepos.map((r) => r.name).join(", ")}) cannot push, open PRs or receive PR comments (set it and restart Cyrus)`,
+			);
+		}
+		if (this.getAzureDevOpsPat()) {
+			// Warm the bot identity so <agent_context> has its name on the first session
+			for (const org of new Set(
+				adoRepos
+					.map((r) => parseAzureDevOpsUrl(r.azureDevOpsUrl)?.org)
+					.filter((o): o is string => Boolean(o)),
+			)) {
+				void this.getAzureDevOpsBotIdentity(org);
+			}
+		}
 		this.registerSlackEventTransport();
 		this.registerZulipEventTransport();
 		this.registerPlaneEventTransport();
@@ -1231,6 +1291,132 @@ export class EdgeWorker extends EventEmitter {
 			`GitLab event transport registered (${verificationMode} mode)`,
 		);
 		this.logger.info("Webhook endpoint: POST /gitlab-webhook");
+	}
+
+	/**
+	 * Register POST /azure-devops-webhook for Azure DevOps "Pull request
+	 * commented on" service hooks. Requires AZURE_DEVOPS_PAT and
+	 * AZURE_DEVOPS_WEBHOOK_SECRET.
+	 */
+	private registerAzureDevOpsEventTransport(): void {
+		if (!this.getAzureDevOpsPat()) {
+			this.logger.debug(
+				"Azure DevOps webhooks disabled: AZURE_DEVOPS_PAT not set (restart Cyrus after setting it)",
+			);
+			return;
+		}
+		const secret = process.env.AZURE_DEVOPS_WEBHOOK_SECRET?.trim();
+		if (!secret) {
+			this.logger.warn(
+				"Azure DevOps webhooks disabled: AZURE_DEVOPS_WEBHOOK_SECRET not set (PR creation still works; restart Cyrus after setting it)",
+			);
+			return;
+		}
+
+		this.azureDevOpsEventTransport = new AzureDevOpsEventTransport({
+			fastifyServer: this.sharedApplicationServer.getFastifyInstance(),
+			secret,
+		});
+		this.azureDevOpsEventTransport.on("event", (payload) => {
+			this.handleAzureDevOpsWebhook(payload).catch((error) => {
+				this.logger.error(
+					"Failed to handle Azure DevOps webhook",
+					error instanceof Error ? error : new Error(String(error)),
+				);
+			});
+		});
+		this.azureDevOpsEventTransport.on("error", (error: Error) => {
+			this.handleError(error);
+		});
+		this.azureDevOpsEventTransport.register();
+		this.logger.info("Webhook endpoint: POST /azure-devops-webhook");
+	}
+
+	private getAzureDevOpsPat(): string | null {
+		return process.env.AZURE_DEVOPS_PAT?.trim() || null;
+	}
+
+	// The PAT is captured once per org when its client is created; rotating
+	// AZURE_DEVOPS_PAT requires a restart.
+	private requireAzureDevOpsClient(org: string): AzureDevOpsApiClient {
+		const pat = this.getAzureDevOpsPat();
+		if (!pat) throw new Error("AZURE_DEVOPS_PAT is not set");
+		const key = org.toLowerCase(); // org names are case-insensitive
+		let client = this.azureDevOpsClients.get(key);
+		if (!client) {
+			client = new AzureDevOpsApiClient({
+				org,
+				tokenProvider: new PatTokenProvider(pat),
+			});
+			this.azureDevOpsClients.set(key, client);
+		}
+		return client;
+	}
+
+	/**
+	 * Identity of the PAT's user in `org`, cached after the first success.
+	 * Returns null (callers fail closed) when it cannot be resolved.
+	 */
+	private async getAzureDevOpsBotIdentity(
+		org: string,
+	): Promise<AzureDevOpsBotIdentity | null> {
+		const key = org.toLowerCase();
+		const cached = this.azureDevOpsIdentities.get(key);
+		if (cached) return cached;
+		try {
+			const identity =
+				await this.requireAzureDevOpsClient(org).getConnectionData();
+			this.azureDevOpsIdentities.set(key, identity);
+			return identity;
+		} catch (error) {
+			this.logger.warn(
+				`Could not resolve Azure DevOps bot identity for org ${org}: ${error instanceof Error ? error.message : error}`,
+			);
+			return null;
+		}
+	}
+
+	/** Install the env-backed git credential helper in Azure DevOps repos. */
+	private ensureAzureDevOpsGitAuth(repos: Iterable<RepositoryConfig>): void {
+		if (!this.getAzureDevOpsPat()) return;
+		for (const repo of repos) {
+			if (!parseAzureDevOpsUrl(repo.azureDevOpsUrl)) continue;
+			try {
+				if (ensureAzureDevOpsCredentialHelper(repo.repositoryPath)) {
+					this.logger.info(
+						`Configured Azure DevOps git credential helper for ${repo.name}`,
+					);
+				}
+			} catch (error) {
+				this.logger.warn(
+					`Failed to configure Azure DevOps git credential helper for ${repo.name}: ${error instanceof Error ? error.message : error}`,
+				);
+			}
+		}
+	}
+
+	/**
+	 * Tools MCP server for the session's Azure DevOps repos. One org per
+	 * session: the first Azure DevOps repo wins.
+	 */
+	private getAzureDevOpsMcpServers(
+		repositoryIds: string[],
+	): Record<string, McpServerConfig> {
+		if (!this.getAzureDevOpsPat()) return {};
+		const orgs = repositoryIds
+			.map(
+				(id) =>
+					parseAzureDevOpsUrl(this.repositories.get(id)?.azureDevOpsUrl)?.org,
+			)
+			.filter((org): org is string => Boolean(org));
+		const [org] = orgs;
+		if (!org) return {};
+		if (new Set(orgs.map((o) => o.toLowerCase())).size > 1) {
+			this.logger.warn(
+				`Session spans several Azure DevOps orgs (${orgs.join(", ")}); tools are available for ${org} only`,
+			);
+		}
+		return { "azure-devops": azureDevOpsToolsMcpServerConfig({ org }) };
 	}
 
 	/**
@@ -2773,6 +2959,203 @@ ${taskSection}`;
 	}
 
 	/**
+	 * Handle an Azure DevOps "Pull request commented on" event that mentions
+	 * the bot: start a session on the PR branch and reply in the same thread.
+	 * Mirrors handleGitLabWebhook.
+	 */
+	private async handleAzureDevOpsWebhook(
+		payload: AzureDevOpsPrCommentPayload,
+	): Promise<void> {
+		this.activeWebhookCount++;
+		// The router claims the comment (dedupe) when it decides "start". A
+		// failure before the runner starts un-claims it so a re-post can retry.
+		let claimedRef: AzureDevOpsCommentRef | null = null;
+		let started = false;
+		try {
+			const decision = await this.azureDevOpsCommentRouter.decide(payload);
+			if (decision.kind === "ignore") {
+				const message = `Ignoring Azure DevOps comment: ${decision.reason}`;
+				if (decision.level === "warn") this.logger.warn(message);
+				else this.logger.debug(message);
+				return;
+			}
+			const { repository, ref, branch, baseBranch, identifier, sessionKey } =
+				decision;
+			claimedRef = ref;
+			this.logger.info(`Processing Azure DevOps comment on ${identifier}`);
+
+			this.azureDevOpsCommentService.likeComment(ref).catch((err: unknown) => {
+				this.logger.warn(
+					`Failed to like Azure DevOps comment: ${err instanceof Error ? err.message : err}`,
+				);
+			});
+
+			const agentSessionManager = this.agentSessionManager;
+			let workspace: { path: string; isGitWorktree: boolean } | null = null;
+			const multiRepoSession =
+				agentSessionManager.getActiveMultiRepoSessionForRepository(
+					repository.id,
+				);
+			if (multiRepoSession) {
+				workspace = {
+					path:
+						multiRepoSession.workspace.repoPaths?.[repository.id] ??
+						multiRepoSession.workspace.path,
+					isGitWorktree: true,
+				};
+			} else {
+				workspace = await this.createPullRequestWorkspace(repository, branch, {
+					id: `azure-devops-pr-${ref.prId}`,
+					identifier: `PR-${ref.prId}`,
+					title: `PR !${ref.prId}`,
+				});
+			}
+			if (!workspace) {
+				this.logger.error(`Failed to create workspace for ${identifier}`);
+				this.azureDevOpsCommentRouter.forget(ref); // let a re-post retry
+				return;
+			}
+
+			if (agentSessionManager.getActiveSessionsByBranchName(branch)[0]) {
+				this.logger.warn(
+					`Reusing workspace of an active session on ${branch} — concurrent writes possible`,
+				);
+			}
+
+			const issueMinimal: IssueMinimal = {
+				id: sessionKey,
+				identifier,
+				title: decision.prTitle || `PR !${ref.prId}`,
+				branchName: branch,
+			};
+			const sessionId = `azure-devops-${ref.prId}-${ref.commentId}-${Date.now()}`;
+			agentSessionManager.createCyrusAgentSession(
+				sessionId,
+				sessionKey,
+				issueMinimal,
+				workspace,
+				"azure-devops", // Don't stream activities to Linear
+				[
+					{
+						repositoryId: repository.id,
+						branchName: branch,
+						baseBranchName: baseBranch,
+					},
+				],
+			);
+			this.sessionRepositories.set(sessionId, repository.id);
+			const activitySink = this.getActivitySinkForRepo(repository.id);
+			if (activitySink) {
+				agentSessionManager.setActivitySink(sessionId, activitySink);
+			}
+			const session = agentSessionManager.getSession(sessionId);
+			if (!session) {
+				this.logger.error(`Failed to create session for ${identifier}`);
+				this.azureDevOpsCommentRouter.forget(ref);
+				return;
+			}
+			if (!session.metadata) session.metadata = {};
+			session.metadata.commentId = String(ref.commentId);
+
+			const { config: runnerConfig, runnerType } =
+				await this.buildAgentRunnerConfig(
+					session,
+					repository,
+					sessionId,
+					this.buildAzureDevOpsSystemPrompt(decision),
+					this.toolPermissionResolver.buildGithubAllowedTools(repository),
+					[repository.repositoryPath],
+					this.buildDisallowedTools(repository),
+					undefined, // resumeSessionId
+					undefined, // labels
+					undefined, // issueDescription
+					200, // maxTurns
+					undefined, // linearWorkspaceId
+					this.buildSkillSessionContext(repository, undefined, session),
+					"azure-devops", // sessionPlatform → uses githubMcpConfigs override
+				);
+			const runner = this.createRunnerForType(runnerType, runnerConfig);
+			agentSessionManager.addAgentRunner(sessionId, runner);
+			await this.savePersistedState();
+			this.emit(
+				"session:started",
+				sessionKey,
+				issueMinimal as unknown as Issue,
+				repository.id,
+			);
+
+			try {
+				started = true;
+				const sessionInfo = await runner.start(decision.instructions);
+				this.logger.info(
+					`Azure DevOps session started: ${sessionInfo.sessionId}`,
+				);
+				await this.postAzureDevOpsReply(decision, runner);
+			} catch (error) {
+				this.logger.error(
+					`Azure DevOps session error for ${identifier}`,
+					error instanceof Error ? error : new Error(String(error)),
+				);
+			} finally {
+				await this.savePersistedState();
+			}
+		} catch (error) {
+			if (claimedRef && !started) {
+				this.azureDevOpsCommentRouter.forget(claimedRef); // let a re-post retry
+			}
+			this.logger.error(
+				"Failed to process Azure DevOps webhook",
+				error instanceof Error ? error : new Error(String(error)),
+			);
+		} finally {
+			this.activeWebhookCount--;
+		}
+	}
+
+	private buildAzureDevOpsSystemPrompt(
+		decision: Extract<AzureDevOpsCommentDecision, { kind: "start" }>,
+	): string {
+		const { ref, branch, baseBranch, prTitle, requestedBy, instructions } =
+			decision;
+		return `You are working on an Azure DevOps (Azure Repos) pull request.
+
+## Context
+- **Organization**: ${ref.org}
+- **Project**: ${ref.project}
+- **Repository id**: ${ref.repoId}
+- **Pull request**: !${ref.prId} - ${prTitle || "Untitled"}
+- **Branch**: ${branch} (target: ${baseBranch})
+- **Requested by**: ${requestedBy}
+
+## Task
+${instructions}
+
+## Instructions
+- You are already checked out on the PR branch \`${branch}\`
+- Use the \`azure-devops\` MCP tools to read the pull request and its review threads (\`repo_pull_request\`, \`repo_pull_request_thread\`); use \`git diff origin/${baseBranch}...HEAD\` for the code changes
+- Make changes directly on this branch, then commit and push them
+- Your final message is posted as a reply in the comment thread, so keep it concise`;
+	}
+
+	private async postAzureDevOpsReply(
+		decision: Extract<AzureDevOpsCommentDecision, { kind: "start" }>,
+		runner: IAgentRunner,
+	): Promise<void> {
+		try {
+			const summary =
+				lastAssistantText(runner.getMessages()) ??
+				"Task completed. Please review the changes on this branch.";
+			await this.azureDevOpsCommentService.replyInThread(decision.ref, summary);
+			this.logger.info(`Posted Azure DevOps reply to ${decision.identifier}`);
+		} catch (error) {
+			this.logger.error(
+				"Failed to post Azure DevOps reply",
+				error instanceof Error ? error : new Error(String(error)),
+			);
+		}
+	}
+
+	/**
 	 * Create a git worktree for a GitLab MR branch.
 	 * If the worktree already exists for this branch, reuse it.
 	 */
@@ -2781,12 +3164,28 @@ ${taskSection}`;
 		branchRef: string,
 		mrIid: number,
 	): Promise<{ path: string; isGitWorktree: boolean } | null> {
+		return this.createPullRequestWorkspace(repository, branchRef, {
+			id: `gitlab-mr-${mrIid}`,
+			identifier: `MR-${mrIid}`,
+			title: `MR !${mrIid}`,
+		});
+	}
+
+	/**
+	 * Create (or reuse) a git worktree checked out on a pull/merge request
+	 * branch, for sessions started from a forge comment.
+	 */
+	private async createPullRequestWorkspace(
+		repository: RepositoryConfig,
+		branchRef: string,
+		synthetic: { id: string; identifier: string; title: string },
+	): Promise<{ path: string; isGitWorktree: boolean } | null> {
 		try {
 			// Create a synthetic issue-like object for the git service
 			const syntheticIssue = {
-				id: `gitlab-mr-${mrIid}`,
-				identifier: `MR-${mrIid}`,
-				title: `MR !${mrIid}`,
+				id: synthetic.id,
+				identifier: synthetic.identifier,
+				title: synthetic.title,
 				description: null,
 				url: "",
 				branchName: branchRef,
@@ -2821,7 +3220,7 @@ ${taskSection}`;
 			]);
 		} catch (error) {
 			this.logger.error(
-				`Failed to create GitLab workspace for MR !${mrIid}`,
+				`Failed to create workspace for ${synthetic.identifier}`,
 				error instanceof Error ? error : new Error(String(error)),
 			);
 			return null;
@@ -3531,6 +3930,11 @@ ${taskSection}`;
 				this.logger.error(`❌ Failed to add repository ${repo.name}:`, error);
 			}
 		}
+		this.ensureAzureDevOpsGitAuth(
+			repos
+				.map((r) => this.repositories.get(r.id))
+				.filter((r): r is RepositoryConfig => r !== undefined),
+		);
 	}
 
 	/**
@@ -3588,6 +3992,11 @@ ${taskSection}`;
 				);
 			}
 		}
+		this.ensureAzureDevOpsGitAuth(
+			repos
+				.map((r) => this.repositories.get(r.id))
+				.filter((r): r is RepositoryConfig => r !== undefined),
+		);
 	}
 
 	/**
@@ -6929,7 +7338,7 @@ ${taskSection}`;
 		);
 
 		// 4. Append agent context — dynamic values for skills to reference
-		systemPrompt += this.buildAgentContextBlock();
+		systemPrompt += this.buildAgentContextBlock(repositories[0]);
 
 		// 5. Build issue context using appropriate builder
 		// Use label-based prompt ONLY if we have a label-based system prompt
@@ -7003,11 +7412,15 @@ ${input.userComment}
 	 * Provides bot usernames so skills (e.g. verify-and-ship) can refer to the
 	 * correct bot account without hardcoding.
 	 */
-	private buildAgentContextBlock(): string {
+	private buildAgentContextBlock(repository?: RepositoryConfig): string {
 		const githubBot = process.env.GITHUB_BOT_USERNAME || "";
 		const gitlabBot = process.env.GITLAB_BOT_USERNAME || "";
+		const ado = parseAzureDevOpsUrl(repository?.azureDevOpsUrl);
+		const adoBot = ado
+			? this.azureDevOpsIdentities.get(ado.org.toLowerCase())?.displayName
+			: undefined;
 
-		if (!githubBot && !gitlabBot) {
+		if (!githubBot && !gitlabBot && !ado) {
 			return "";
 		}
 
@@ -7017,6 +7430,25 @@ ${input.userComment}
 		}
 		if (gitlabBot) {
 			lines.push(`  <gitlab_bot_username>${gitlabBot}</gitlab_bot_username>`);
+		}
+		if (ado) {
+			// Rebuilt from the parsed parts: the configured URL may embed credentials.
+			const adoUrl = formatAzureDevOpsUrl(ado);
+			lines.push(`  <azure_devops_url>${escapeXml(adoUrl)}</azure_devops_url>`);
+			lines.push(
+				`  <azure_devops_org>${escapeXml(ado.org)}</azure_devops_org>`,
+			);
+			lines.push(
+				`  <azure_devops_project>${escapeXml(ado.project)}</azure_devops_project>`,
+			);
+			lines.push(
+				`  <azure_devops_repo>${escapeXml(ado.repo)}</azure_devops_repo>`,
+			);
+			if (adoBot) {
+				lines.push(
+					`  <azure_devops_bot_name>${escapeXml(adoBot)}</azure_devops_bot_name>`,
+				);
+			}
 		}
 		lines.push("</agent_context>");
 
@@ -7167,7 +7599,7 @@ ${input.userComment}
 		 * `EdgeWorkerConfig.<platform>McpConfigs` override list applies.
 		 * Defaults to `"linear"` (the pre-platform-aware behavior).
 		 */
-		sessionPlatform: "linear" | "github" | "gitlab" = "linear",
+		sessionPlatform: "linear" | "github" | "gitlab" | "azure-devops" = "linear",
 		/**
 		 * True when the tool lists come from a prompt-specific (label prompt /
 		 * promptDefaults) policy. Those intentionally restricted sessions keep

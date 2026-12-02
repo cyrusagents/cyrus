@@ -43,6 +43,7 @@
 		"@linear/sdk": "^64.0.0",
 		"@sentry/node": "^10.65.0",
 		"commander": "^14.0.2",
+		"cyrus-azure-devops-event-transport": "workspace:*",
 		"cyrus-claude-runner": "workspace:*",
 		"cyrus-cloudflare-tunnel-client": "workspace:*",
 		"cyrus-config-updater": "workspace:*",

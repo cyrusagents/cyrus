@@ -79,7 +79,7 @@ git diff <base_branch> -- CHANGELOG.md CHANGELOG.internal.md 2>/dev/null
 
 ## 5. Create or Update PR/MR
 
-Determine the platform from the repository context (`<github_url>` or `<gitlab_url>` in the issue context). Use the appropriate tool for the platform.
+Determine the platform from the repository context: `<github_url>` / `<gitlab_url>` in the issue context, `<azure_devops_url>` in the `<agent_context>` block of the system prompt (this block describes the current repository; ignore the `<azure_devops_url>` entries of other repositories in the routing context), or `git remote get-url origin` (a `dev.azure.com` or `visualstudio.com` remote means Azure DevOps). Use the appropriate tool for the platform.
 
 ### GitHub (when `<github_url>` is present)
 
@@ -95,6 +95,18 @@ git push -u origin HEAD
 glab mr view 2>/dev/null || glab mr create --draft --target-branch [base_branch from context] --title "[descriptive title]" --description "Work in progress"
 ```
 
+### Azure DevOps (when the `<agent_context>` block contains `<azure_devops_url>`, or the git remote is Azure DevOps)
+
+Azure DevOps has no CLI here; use the `azure-devops` MCP tools with `project` = `<azure_devops_project>` and `repositoryId` = `<azure_devops_repo>`.
+
+```bash
+git push -u origin HEAD
+```
+
+1. `repo_pull_request` with `action: "list"` and `sourceBranch` = the current branch.
+2. If no PR is returned, `repo_pull_request_write` with `action: "create"`, `sourceBranch` = the current branch, `targetBranch` = base_branch from context, a descriptive `title` and `description: "Work in progress"` (created as a draft).
+3. For the final description below, use `repo_pull_request_write` with `action: "update"`, the `pullRequestId`, `title` and `description`; pass `isDraft: false` only when marking ready. The tool appends the Cyrus marker itself.
+
 ### PR/MR Description
 
 Update the PR/MR with a comprehensive description:
@@ -102,7 +114,7 @@ Update the PR/MR with a comprehensive description:
 - **Summary** of changes, implementation approach, and testing performed
 - **Link** to the Linear issue
 - **Cyrus marker**: Include `<!-- generated-by-cyrus -->` as a hidden HTML comment at the end of the body
-- **Interaction tip**: Add this at the end (before the marker), using the bot username from `<github_bot_username>` or `<gitlab_bot_username>` in the `<agent_context>` block of the system prompt. If `<agent_context>` is not present, default to `cyrusagent`:
+- **Interaction tip**: Add this at the end (before the marker), using the bot username from `<github_bot_username>` or `<gitlab_bot_username>` in the `<agent_context>` block of the system prompt — for Azure DevOps use `<azure_devops_bot_name>` (reviewers mention it by display name). For GitHub or GitLab, if `<agent_context>` is not present, default to `cyrusagent`. For an Azure DevOps repo where `<azure_devops_bot_name>` is absent, tell the reviewer to mention "the Cyrus service account" instead of defaulting to `cyrusagent`:
   ```
   ---
   > **Tip:** I will respond to comments that @ mention @<bot_username> on this PR/MR. You can also submit a review with all your feedback at once, and I will automatically wake up to address each comment.
