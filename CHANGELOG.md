@@ -12,7 +12,7 @@ All notable changes to this project will be documented in this file.
   3. If `agy` isn't on `PATH`, set `"antigravity": { "agyPath": "~/.local/bin/agy" }` in `config.json`.
   4. Select the runner per issue with an `antigravity` label, an `antigravity/<model>` label, or `[agent=antigravity]`.
 
-  On agy 1.5 or later, a comment sent while agy is responding steers the running turn. On older versions it runs next, in order, on the same session. Cyrus's tool allowlist, workspace boundaries and denials decide every permission agy asks for. Stop cancels the running turn, and later comments resume the same session. If agy is missing or not signed in, the session says how to fix it. See `docs/ANTIGRAVITY.md`. ([CYPACK-1667](https://linear.app/cyrusai/issue/CYPACK-1667/integrate-antigravity-cli-into-cyrus-via-acp), [#1639](https://github.com/cyrusagents/cyrus/pull/1639))
+  On agy 1.5 or later, a comment sent while agy is responding steers the running turn. On older versions it runs next, in order, on the same session. Cyrus's tool allowlist, workspace boundaries and denials decide every permission agy asks for. Stop cancels the running turn, and later comments resume the same session. With `"toolApprovalMode": "auto"`, agy runs in its own auto mode and approves actions itself, without Cyrus's tool rules. If agy is missing or not signed in, the session says how to fix it. See `docs/ANTIGRAVITY.md`. ([CYPACK-1667](https://linear.app/cyrusai/issue/CYPACK-1667/integrate-antigravity-cli-into-cyrus-via-acp), [#1639](https://github.com/cyrusagents/cyrus/pull/1639))
 
 ## [0.2.86] - 2026-11-25
 

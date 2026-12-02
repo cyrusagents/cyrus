@@ -455,6 +455,52 @@ describe("AntigravityRunner over ACP", () => {
 		}
 	});
 
+	it("puts agy in its auto mode when toolApprovalMode is auto", async () => {
+		process.env.FAKE_ACP_START_MODE = "default";
+		try {
+			const { runner, messages } = makeRunner("normal", {
+				toolApprovalMode: "auto",
+			});
+			await runner.start("hello");
+			expect(received("session/set_mode")[0]!.params).toEqual({
+				sessionId: "fake-session-1",
+				modeId: "auto",
+			});
+			expect(results(messages)[0].subtype).toBe("success");
+		} finally {
+			delete process.env.FAKE_ACP_START_MODE;
+		}
+	});
+
+	it("keeps a session that already runs in auto when toolApprovalMode is auto", async () => {
+		process.env.FAKE_ACP_START_MODE = "auto";
+		try {
+			const { runner } = makeRunner("normal", { toolApprovalMode: "auto" });
+			await runner.start("hello");
+			expect(received("session/set_mode")).toEqual([]);
+		} finally {
+			delete process.env.FAKE_ACP_START_MODE;
+		}
+	});
+
+	it("falls back to asking mode with a note when agy's auto mode can't be set", async () => {
+		process.env.FAKE_ACP_START_MODE = "default";
+		process.env.FAKE_ACP_SET_MODE_FAILS = "1";
+		try {
+			const { runner, messages } = makeRunner("normal", {
+				toolApprovalMode: "auto",
+			});
+			await runner.start("hello");
+			expect(JSON.stringify(messages)).toContain(
+				"agy's auto mode is unavailable",
+			);
+			expect(results(messages)[0].subtype).toBe("success");
+		} finally {
+			delete process.env.FAKE_ACP_START_MODE;
+			delete process.env.FAKE_ACP_SET_MODE_FAILS;
+		}
+	});
+
 	it("leaves a session already in default mode untouched", async () => {
 		process.env.FAKE_ACP_START_MODE = "default";
 		try {

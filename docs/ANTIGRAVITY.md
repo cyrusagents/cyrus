@@ -110,14 +110,9 @@ Notes from the capture:
 - **No client file system.** agy does not route file reads or writes through the client `fs/*` methods, even though Cyrus advertises them; it uses its own tools above. Cyrus still enforces the same roots if an agy build does use `fs/*`.
 - **agy's own rules come first.** agy only asks about actions its permission settings don't already decide (in-workspace reads are auto-allowed by default). Keep agy at its default `default` mode ("Ask before edits and commands") for the Cyrus user. Cyrus never switches agy's mode and denies `switch_mode` requests.
 
-**agy modes and Automatic approval.** agy 1.5.21 offers `default` ("Ask before edits and commands, per your permission settings"), `accept-edits`, `auto` ("Approve edits and safe commands; ask before irreversible actions") and `plan`.
-
-Tested live in `auto` (disposable workspace), agy sent Cyrus **no** permission requests at all. It edited inside the workspace, wrote a file outside it, ran `echo`, ran `curl` and `rm` despite Cyrus `Bash(curl:*)` / `Bash(rm:*)` denies, and read a file outside the workspace. So `auto` bypasses Cyrus's allowlist, explicit denies and workspace boundary entirely.
-
-Therefore:
-- `toolApprovalMode: "auto"` keeps Antigravity on the Cyrus allowlist.
-- Cyrus never switches agy's mode, and it denies the agent's own `switch_mode` requests.
-- If a session starts in any mode other than `default` (for example because the operator's agy settings default to `auto`), Cyrus switches it back to `default` before sending the first prompt. If agy refuses, the session fails closed with an explanation.
+**Auto mode.**
+- **`"toolApprovalMode": "auto"`:** Cyrus turns on agy's own auto mode. agy then decides by itself which edits and commands to run, without asking Cyrus. Your Cyrus tool lists, denials and workspace limits don't apply to what agy approves. (Tested on agy 1.5.21: in auto, agy ran `rm` and wrote outside the project without asking.)
+- **Otherwise (the default):** Cyrus keeps agy in its normal mode, so agy asks Cyrus before edits and commands. If a session starts in another mode, Cyrus switches it back, or stops the session if it can't.
 
 ## Evidence status
 

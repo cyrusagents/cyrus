@@ -62,6 +62,7 @@ describe("RunnerConfigBuilder toolApprovalMode", () => {
 	it.each([
 		"claude",
 		"codex",
+		"antigravity",
 	] as const)("passes auto to %s while keeping tool lists for scope and denials", (runner) => {
 		const config = build(runner, "auto");
 		expect(config.toolApprovalMode).toBe("auto");
@@ -75,7 +76,6 @@ describe("RunnerConfigBuilder toolApprovalMode", () => {
 		"gemini",
 		"cursor",
 		"opencode",
-		"antigravity",
 	] as const)("keeps allowlists for %s", (runner) => {
 		expect(build(runner, "auto").toolApprovalMode).toBeUndefined();
 	});

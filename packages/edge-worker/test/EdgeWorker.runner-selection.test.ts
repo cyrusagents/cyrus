@@ -74,7 +74,7 @@ describe("EdgeWorker - Runner Selection Based on Labels", () => {
 		["claude", "allowlist", undefined],
 		["codex", undefined, undefined],
 		["gemini", "auto", undefined],
-		["antigravity", "auto", undefined],
+		["antigravity", "auto", "auto"],
 		["antigravity", "allowlist", undefined],
 		["antigravity", undefined, undefined],
 	] as const)("uses %s with configured %s tool approvals for chat", (runnerType, toolApprovalMode, expected) => {

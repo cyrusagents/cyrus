@@ -204,13 +204,16 @@ export interface IssueRunnerConfigInput {
 
 /**
  * Runners with provider-native automatic tool review that honor
- * `toolApprovalMode: "auto"`: Claude (`permissionMode: "auto"`) and Codex
- * (`approvalsReviewer: "auto_review"`). Every other runner — including
- * Antigravity, whose native auto mode is not yet shown to preserve Cyrus's
- * workspace and deny boundaries over ACP — keeps the allowlist.
+ * `toolApprovalMode: "auto"`: Claude (`permissionMode: "auto"`), Codex
+ * (`approvalsReviewer: "auto_review"`) and Antigravity (agy's `auto` session
+ * mode). Every other runner keeps the allowlist.
  */
 export function runnerSupportsAutoApproval(runnerType: RunnerType): boolean {
-	return runnerType === "claude" || runnerType === "codex";
+	return (
+		runnerType === "claude" ||
+		runnerType === "codex" ||
+		runnerType === "antigravity"
+	);
 }
 
 export function resolveIssueMcpConfigPath(
