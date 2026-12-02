@@ -4,6 +4,8 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+## [0.2.87-test.3] - 2026-12-02
+
 ### Changed
 
 - `ClaudeRunner` resolves the SDK 0.3.334 `mcpServersDelivery` option through a bounded policy (`packages/claude-runner/src/mcp-delivery.ts`): bundled runtime and custom executables >= 2.1.326 use `initialize`; older/unknown custom executables and `spawnClaudeCodeProcess` overrides use `argv`; explicit `initialize` against a known-older executable is rejected. New `ClaudeRunnerConfig.mcpServersDelivery` overrides the policy. ([CYPACK-1673](https://linear.app/cyrusai/issue/CYPACK-1673/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1640](https://github.com/cyrusagents/cyrus/pull/1640))
