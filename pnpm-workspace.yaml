@@ -29,6 +29,8 @@ overrides:
   '@opentelemetry/propagator-jaeger': '>=2.9.0'
   # Current direct owners still admit the vulnerable cross-spawn range.
   cross-spawn@<7.1.2: '>=7.1.2 <8'
+  # OpenAI's compatible range admits ws releases affected by GHSA-37g9-w4hg-h9qr.
+  ws@>=8.0.0 <8.23.0: '>=8.23.0 <9'
   semver@>=7.0.0 <7.5.2: '>=7.5.2'
   esbuild@<=0.24.2: '>=0.25.0'
   # Current direct owners already allow these patched releases but have no compatible bump to refresh the stale locks.
