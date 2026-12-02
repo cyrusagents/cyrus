@@ -415,6 +415,57 @@ describe("AntigravityRunner over ACP", () => {
 		]);
 	});
 
+	it("switches a session that starts in agy's auto mode back to default (asking) mode", async () => {
+		process.env.FAKE_ACP_START_MODE = "auto";
+		try {
+			const { runner, messages } = makeRunner("normal");
+			await runner.start("hello");
+			expect(received("session/set_mode")[0]!.params).toEqual({
+				sessionId: "fake-session-1",
+				modeId: "default",
+			});
+			// The switch happens before any prompt is sent.
+			const log = agentLog();
+			const setModeAt = log.findIndex(
+				(e) => e.event === "recv" && e.method === "session/set_mode",
+			);
+			const firstPromptAt = log.findIndex(
+				(e) => e.event === "recv" && e.method === "session/prompt",
+			);
+			expect(setModeAt).toBeLessThan(firstPromptAt);
+			expect(results(messages)[0].subtype).toBe("success");
+		} finally {
+			delete process.env.FAKE_ACP_START_MODE;
+		}
+	});
+
+	it("fails closed when agy's auto mode cannot be switched off", async () => {
+		process.env.FAKE_ACP_START_MODE = "auto";
+		process.env.FAKE_ACP_SET_MODE_FAILS = "1";
+		try {
+			const { runner, messages } = makeRunner("normal");
+			await runner.start("hello");
+			expect(received("session/prompt")).toEqual([]);
+			expect(results(messages)[0].errors[0]).toContain(
+				'started in "auto" mode',
+			);
+		} finally {
+			delete process.env.FAKE_ACP_START_MODE;
+			delete process.env.FAKE_ACP_SET_MODE_FAILS;
+		}
+	});
+
+	it("leaves a session already in default mode untouched", async () => {
+		process.env.FAKE_ACP_START_MODE = "default";
+		try {
+			const { runner } = makeRunner("normal");
+			await runner.start("hello");
+			expect(received("session/set_mode")).toEqual([]);
+		} finally {
+			delete process.env.FAKE_ACP_START_MODE;
+		}
+	});
+
 	it("selects the configured model through agy's ACP model option", async () => {
 		const { runner } = makeRunner("normal", { model: "gemini-3-flash" });
 		await runner.start("hello");

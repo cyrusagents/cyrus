@@ -479,11 +479,54 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 			throw error;
 		}
 		if (this.sessionInfo) this.sessionInfo.sessionId = this.acpSessionId;
+		await this.ensureAskingMode(session ?? {});
 		const model = await this.applyModel(session ?? {});
 		this.mapper.sessionReady({
 			model,
 			mcpServers: acpMcp.servers.map((s) => s.name),
 		});
+	}
+
+	/**
+	 * Keep agy in its `default` mode ("Ask before edits and commands").
+	 * Verified on agy 1.5.21: in `auto` (and `accept-edits`) agy approves
+	 * edits, commands and out-of-workspace reads/writes itself without sending
+	 * session/request_permission, bypassing Cyrus's allowlist, denies and
+	 * workspace roots. An operator's agy settings can make such a mode the
+	 * starting mode, so switch back — and fail closed if that isn't possible.
+	 */
+	private async ensureAskingMode(session: Record<string, any>): Promise<void> {
+		const connection = this.connection;
+		const sessionId = this.acpSessionId;
+		if (!connection || !sessionId) return;
+		const modeOption = (
+			Array.isArray(session.configOptions) ? session.configOptions : []
+		).find((o: any) => o?.category === "mode");
+		const current: unknown =
+			session.modes?.currentModeId ?? modeOption?.currentValue;
+		if (typeof current !== "string" || current === "default") return;
+		this.config.logger?.warn(
+			`[AntigravityRunner] agy session started in "${current}" mode, which approves actions without asking Cyrus; switching to "default"`,
+		);
+		try {
+			if (session.modes) {
+				await connection.request("session/set_mode", {
+					sessionId,
+					modeId: "default",
+				});
+			} else {
+				await connection.request("session/set_config_option", {
+					sessionId,
+					configId: modeOption.id,
+					value: "default",
+				});
+			}
+		} catch (error) {
+			throw new FatalError(
+				"unsafe_mode",
+				`agy started in "${current}" mode, which approves edits and commands without asking Cyrus, and could not be switched to "default" (${error instanceof Error ? error.message : String(error)}). Set agy's default mode back to "default" for the user running Cyrus.`,
+			);
+		}
 	}
 
 	/** Select the configured model through agy's ACP model config option, if offered. */

@@ -353,6 +353,15 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 				id: msg.id,
 				result: {
 					sessionId: SESSION_ID,
+					...(process.env.FAKE_ACP_START_MODE && {
+						modes: {
+							currentModeId: process.env.FAKE_ACP_START_MODE,
+							availableModes: [
+								{ id: "default", name: "Default" },
+								{ id: "auto", name: "Auto" },
+							],
+						},
+					}),
 					configOptions: [
 						{
 							id: "model",
@@ -380,6 +389,13 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 				content: { type: "text", text: "old reply (replayed)" },
 			});
 			send({ id: msg.id, result: {} });
+			break;
+		case "session/set_mode":
+			if (process.env.FAKE_ACP_SET_MODE_FAILS === "1") {
+				send({ id: msg.id, error: { code: -32603, message: "mode locked" } });
+			} else {
+				send({ id: msg.id, result: {} });
+			}
 			break;
 		case "session/set_config_option":
 			send({ id: msg.id, result: { configOptions: [] } });

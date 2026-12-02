@@ -110,7 +110,14 @@ Notes from the capture:
 - **No client file system.** agy does not route file reads or writes through the client `fs/*` methods, even though Cyrus advertises them; it uses its own tools above. Cyrus still enforces the same roots if an agy build does use `fs/*`.
 - **agy's own rules come first.** agy only asks about actions its permission settings don't already decide (in-workspace reads are auto-allowed by default). Keep agy at its default `default` mode ("Ask before edits and commands") for the Cyrus user. Cyrus never switches agy's mode and denies `switch_mode` requests.
 
-**Automatic approval.** `toolApprovalMode: "auto"` keeps Antigravity on the allowlist. agy offers an `auto` session mode, but switching to it would let agy approve edits and commands without asking Cyrus, which would bypass Cyrus's workspace and deny boundaries. So Cyrus doesn't enable it.
+**agy modes and Automatic approval.** agy 1.5.21 offers `default` ("Ask before edits and commands, per your permission settings"), `accept-edits`, `auto` ("Approve edits and safe commands; ask before irreversible actions") and `plan`.
+
+Tested live in `auto` (disposable workspace), agy sent Cyrus **no** permission requests at all. It edited inside the workspace, wrote a file outside it, ran `echo`, ran `curl` and `rm` despite Cyrus `Bash(curl:*)` / `Bash(rm:*)` denies, and read a file outside the workspace. So `auto` bypasses Cyrus's allowlist, explicit denies and workspace boundary entirely.
+
+Therefore:
+- `toolApprovalMode: "auto"` keeps Antigravity on the Cyrus allowlist.
+- Cyrus never switches agy's mode, and it denies the agent's own `switch_mode` requests.
+- If a session starts in any mode other than `default` (for example because the operator's agy settings default to `auto`), Cyrus switches it back to `default` before sending the first prompt. If agy refuses, the session fails closed with an explanation.
 
 ## Evidence status
 
