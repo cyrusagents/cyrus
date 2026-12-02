@@ -30,6 +30,13 @@ export {
 } from "./HttpSessionStore.js";
 export { buildHomeDirectoryDisallowedTools } from "./home-directory-restrictions.js";
 export {
+	type McpDeliveryDecision,
+	type McpServersDelivery,
+	MIN_CLAUDE_CODE_VERSION_FOR_INITIALIZE_MCP_DELIVERY,
+	resolveMcpServersDelivery,
+	UnsupportedMcpDeliveryError,
+} from "./mcp-delivery.js";
+export {
 	checkLinuxSandboxRequirements,
 	logSandboxRequirementFailures,
 	resetSandboxRequirementsCacheForTesting,

@@ -4,6 +4,13 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+### Changed
+
+- `ClaudeRunner` resolves the SDK 0.3.333 `mcpServersDelivery` option through a bounded policy (`packages/claude-runner/src/mcp-delivery.ts`): bundled runtime and custom executables >= 2.1.326 use `initialize`; older/unknown custom executables and `spawnClaudeCodeProcess` overrides use `argv`; explicit `initialize` against a known-older executable is rejected. New `ClaudeRunnerConfig.mcpServersDelivery` overrides the policy. ([CYPACK-1672](https://linear.app/cyrusai/issue/CYPACK-1672/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1638](https://github.com/cyrusagents/cyrus/pull/1638))
+- Runtime provenance now pins the 0.3.333 darwin-arm64 native executable digest and asserts it against the workspace-installed artifact, not only fixture copies. ([#1638](https://github.com/cyrusagents/cyrus/pull/1638))
+- Dependency overrides stay in `pnpm-workspace.yaml` with all existing floors; the stray root `package.json` overrides were dropped (they replaced the workspace floors and downgraded `@opentelemetry/core` 2.12.1→2.8.0), and a bounded `cross-spawn` floor was added for GHSA-ghv9-86vm-4v8m. ([#1638](https://github.com/cyrusagents/cyrus/pull/1638))
+- Published immutable test candidate `0.2.87-test.2` through the canonical OIDC workflow and retained a provenance-bound installed configured-sandbox receipt for Agent SDK 0.3.333 / Claude Code 2.1.333. ([CYPACK-1672](https://linear.app/cyrusai/issue/CYPACK-1672/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1638](https://github.com/cyrusagents/cyrus/pull/1638))
+
 ## [0.2.86] - 2026-11-25
 
 - Release 0.2.86 (CYPACK-1661); no internal-only changes since 0.2.85.
