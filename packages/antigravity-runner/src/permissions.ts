@@ -23,6 +23,12 @@ import { dirname, isAbsolute, resolve, sep } from "node:path";
 
 export interface AcpToolCallInfo {
 	toolCallId?: string;
+	/**
+	 * agy-specific (not in ACP v1) tool identifier, e.g. `read_file`,
+	 * `write_file`, `edit_file`, `run_command`, `search_web`, or
+	 * `mcp_<server>_<tool>` (verified on agy 1.5.21).
+	 */
+	name?: string | null;
 	title?: string | null;
 	kind?: string | null;
 	rawInput?: unknown;
@@ -184,6 +190,7 @@ function firstString(
 }
 
 const PATH_KEYS = [
+	"Path", // agy read_file / write_file / edit_file
 	"path",
 	"file_path",
 	"filePath",
@@ -233,7 +240,37 @@ function toolCallUrl(call: AcpToolCallInfo): string | undefined {
 }
 
 /** Identify an MCP tool call as [server, tool] when the agent exposes it. */
-function toolCallMcp(call: AcpToolCallInfo): [string, string] | null {
+/**
+ * agy names MCP tools `mcp_<server>_<tool>` with both parts verbatim (a
+ * server called `synth-tools` gives `mcp_synth-tools_shout_loud`), and puts
+ * no server field in the payload. Underscores make a blind split ambiguous,
+ * so the name is matched against the session's configured server names,
+ * longest first. An unrecognized server is not resolved (fail closed).
+ */
+export function parseAgyMcpToolName(
+	name: string | null | undefined,
+	serverNames: string[],
+): [string, string] | null {
+	const raw = (name ?? "").replace(/^Run /, "");
+	if (!raw.startsWith("mcp_") || raw.startsWith("mcp__")) return null;
+	const rest = raw.slice("mcp_".length);
+	const servers = [...serverNames].sort((a, b) => b.length - a.length);
+	for (const server of servers) {
+		if (rest.startsWith(`${server}_`) && rest.length > server.length + 1) {
+			return [server, rest.slice(server.length + 1)];
+		}
+	}
+	return null;
+}
+
+function toolCallMcp(
+	call: AcpToolCallInfo,
+	serverNames: string[],
+): [string, string] | null {
+	const fromName =
+		parseAgyMcpToolName(call.name, serverNames) ??
+		parseAgyMcpToolName(call.title, serverNames);
+	if (fromName) return fromName;
 	const input = asRecord(call.rawInput);
 	const server = firstString(input, [
 		"server",
@@ -260,6 +297,8 @@ export class PermissionPolicy {
 	private readonly allowedTools: string[];
 	private readonly disallowedTools: string[];
 
+	private mcpServerNames: string[] = [];
+
 	constructor(private readonly input: PermissionPolicyInput) {
 		const cwd = resolve(input.workingDirectory);
 		this.writeRoots = [
@@ -280,7 +319,24 @@ export class PermissionPolicy {
 	}
 
 	/** Decide one ACP permission request. */
+	/** MCP server names configured for this session (for agy MCP tool names). */
+	setMcpServerNames(names: string[]): void {
+		this.mcpServerNames = [...names];
+	}
+
 	decide(call: AcpToolCallInfo): PermissionDecision {
+		// agy's tool `name` is more precise than the generic ACP `kind`.
+		switch (call.name) {
+			case "read_file":
+				return this.decideFile(call, "Read", READ_TOOLS, this.readRoots);
+			case "write_file":
+			case "edit_file":
+				return this.decideFile(call, "Edit", WRITE_TOOLS, this.writeRoots);
+			case "run_command":
+				return this.decideCommand(call);
+			case "search_web":
+				return this.decideFetch({ ...call, rawInput: { query: "" } });
+		}
 		const kind = (call.kind ?? "other").toLowerCase();
 		switch (kind) {
 			case "read":
@@ -488,7 +544,7 @@ export class PermissionPolicy {
 	}
 
 	private decideOther(call: AcpToolCallInfo): PermissionDecision {
-		const mcp = toolCallMcp(call);
+		const mcp = toolCallMcp(call, this.mcpServerNames);
 		if (!mcp) {
 			return {
 				allow: false,

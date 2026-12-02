@@ -7,6 +7,7 @@ import type {
 	SDKResultMessage,
 	SDKUserMessage,
 } from "cyrus-core";
+import { parseAgyMcpToolName } from "./permissions.js";
 
 export const DEFAULT_ANTIGRAVITY_MODEL_LABEL = "antigravity";
 
@@ -61,6 +62,23 @@ function relativize(path: string, workingDirectory?: string): string {
 	return path;
 }
 
+/**
+ * agy wraps `run_command` results as "Created At … Completed At … Command
+ * exited with code N.\n\nCommand output:\n<output>"; keep what matters.
+ */
+export function cleanCommandOutput(text: string): string {
+	const normalized = text.replace(/\r\n/g, "\n");
+	const output = normalized.match(/Command output:\n([\s\S]*)$/);
+	if (output?.[1] !== undefined) return output[1].trimEnd();
+	const exit = normalized.match(/Command exited with code \d+\.?/);
+	if (exit) {
+		return normalized.includes("No output from the command")
+			? `${exit[0]} No output.`
+			: exit[0];
+	}
+	return text;
+}
+
 /** Text carried by an ACP ContentBlock or ToolCallContent entry. */
 function contentText(block: unknown): string {
 	const record = asRecord(block);
@@ -79,6 +97,8 @@ function contentText(block: unknown): string {
 
 interface ToolState {
 	id: string;
+	/** agy tool name (`read_file`, `run_command`, `mcp_<server>_<tool>`, …). */
+	name?: string;
 	title?: string;
 	kind?: string;
 	rawInput?: unknown;
@@ -93,15 +113,48 @@ interface ToolState {
  * formatting (Read/Edit/Bash/Grep/WebFetch/mcp__…) renders it.
  */
 export function projectAcpTool(
-	tool: Pick<ToolState, "title" | "kind" | "rawInput" | "locations">,
+	tool: Pick<ToolState, "name" | "title" | "kind" | "rawInput" | "locations">,
 	workingDirectory?: string,
+	mcpServerNames: string[] = [],
 ): { toolName: string; toolInput: Json } {
 	const input = asRecord(tool.rawInput);
 	const rawPath =
 		tool.locations?.find((l) => l?.path)?.path ??
-		str(input, ["path", "file_path", "filePath", "AbsolutePath", "TargetFile"]);
+		str(input, [
+			"Path",
+			"path",
+			"file_path",
+			"filePath",
+			"AbsolutePath",
+			"TargetFile",
+		]);
 	const filePath = rawPath ? relativize(rawPath, workingDirectory) : undefined;
 	const title = tool.title ?? "";
+	// agy's own tool names (verified on 1.5.21) beat the generic ACP kind.
+	const fileInput = filePath ? { file_path: filePath } : { description: title };
+	switch (tool.name) {
+		case "read_file":
+			return { toolName: "Read", toolInput: fileInput };
+		case "write_file":
+			return { toolName: "Write", toolInput: fileInput };
+		case "edit_file":
+			return { toolName: "Edit", toolInput: fileInput };
+		case "run_command":
+			return {
+				toolName: "Bash",
+				toolInput: { command: str(input, ["CommandLine", "command"]) ?? title },
+			};
+		case "search_web":
+			return {
+				toolName: "WebSearch",
+				toolInput: { query: str(input, ["query", "Query"]) ?? title },
+			};
+	}
+	const mcp = parseAgyMcpToolName(tool.name ?? tool.title, mcpServerNames);
+	if (mcp) {
+		const { toolSummary: _summary, ...args } = input;
+		return { toolName: `mcp__${mcp[0]}__${mcp[1]}`, toolInput: args };
+	}
 	switch ((tool.kind ?? "other").toLowerCase()) {
 		case "read":
 			return {
@@ -200,6 +253,8 @@ function resultUsage(): SDKResultMessage["usage"] {
 
 export interface AcpMapperContext {
 	workingDirectory?: string;
+	/** MCP server names configured for the session (agy MCP tool names). */
+	getMcpServerNames?(): string[];
 	getSessionId(): string;
 	emitMessage(message: SDKMessage): void;
 }
@@ -370,6 +425,7 @@ export class AcpEventMapper {
 			state = { id, emittedUse: false };
 			this.tools.set(id, state);
 		}
+		if (typeof update.name === "string") state.name = update.name;
 		if (typeof update.title === "string") state.title = update.title;
 		if (typeof update.kind === "string") state.kind = update.kind;
 		if (update.rawInput !== undefined) state.rawInput = update.rawInput;
@@ -380,7 +436,11 @@ export class AcpEventMapper {
 
 		if (!state.emittedUse && (state.kind ?? "") !== "think") {
 			this.flushText();
-			const projection = projectAcpTool(state, this.ctx.workingDirectory);
+			const projection = projectAcpTool(
+				state,
+				this.ctx.workingDirectory,
+				this.ctx.getMcpServerNames?.() ?? [],
+			);
 			this.push({
 				type: "assistant",
 				message: this.assistant([
@@ -412,7 +472,7 @@ export class AcpEventMapper {
 		if (!this.tools.has(state.id)) return;
 		this.tools.delete(state.id);
 		if (!state.emittedUse) return;
-		const text =
+		const raw =
 			override ??
 			((state.content ?? []).map(contentText).filter(Boolean).join("\n") ||
 				(typeof state.rawOutput === "string"
@@ -421,6 +481,10 @@ export class AcpEventMapper {
 						? JSON.stringify(state.rawOutput)
 						: "")) ??
 			"";
+		const text =
+			override === undefined && state.name === "run_command"
+				? cleanCommandOutput(raw)
+				: raw;
 		this.push({
 			type: "user",
 			message: {

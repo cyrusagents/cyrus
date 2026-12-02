@@ -90,25 +90,27 @@ Streamed *output* (agy's message chunks) is rendered live either way. That says 
 
 ## Permissions
 
-- Cyrus answers every `session/request_permission` from its resolved `allowedTools` / `disallowedTools` and the session's directory roots. It picks only one-shot options (`allow_once` / `reject_once`), so agy never stores a broad grant on Cyrus's behalf.
-- Cyrus also advertises the ACP `fs` client capability. File reads and writes that agy routes through the client are checked against the same roots.
+Cyrus answers every `session/request_permission` from its resolved `allowedTools` / `disallowedTools` and the session's directory roots. It picks only one-shot options (agy 1.5.21 offers just `allow_once` / `reject_once`). Explicit denies (`disallowedTools`, home-directory denials) are checked first, anything unrecognized is denied, and without an allowlist the session is read-only. Denials appear in the timeline as `Antigravity: Cyrus denied …`. After a denial agy ends the turn without a reply, and the session's result says which call was denied.
 
-| ACP tool kind | Cyrus rule |
-| --- | --- |
-| `read`, `search` | `Read`/`Glob`/`Grep`; paths must be inside the worktree or the session's allowed directories |
-| `edit`, `delete`, `move` | `Edit`/`Write`; paths must be inside the worktree or multi-repo sibling worktrees |
-| `execute` | `Bash` allows any command. `Bash(git:*)`, `Bash(npm test)` or `Bash(git -C * pull)` allow a command only if every shell segment matches. Command substitution is never pre-approved. |
-| `fetch` | `WebFetch` (optionally `WebFetch(domain:…)`) / `WebSearch` |
-| `think` | allowed |
-| `switch_mode` | denied (the agent may not change its own permission mode) |
-| MCP / other | `mcp__server` / `mcp__server__tool` allow entries; anything unrecognized is denied |
+**What agy 1.5.21 actually sends.** These payloads were captured from the signed-in CLI and are checked into `packages/antigravity-runner/test/fixtures/agy-1.5.21-tool-calls.json`; replay tests run them through the policy and the activity mapper. agy adds a `name` field to ACP tool calls, and Cyrus prefers it to the generic `kind`.
 
-- Explicit denies (`disallowedTools`, home-directory denials) are checked first. Without an allowlist the session is read-only.
-- Denials appear in the session timeline as `Antigravity: Cyrus denied …`.
+| agy tool (`name` / ACP `kind`) | Raw input | Asks Cyrus? | Cyrus rule |
+| --- | --- | --- | --- |
+| `read_file` / `read` | `{ Path }` + `locations` | Only outside the workspace | `Read`; path inside the worktree or allowed directories |
+| `write_file` / `edit` | `{ Path, Content, Overwrite }` + `locations` | Yes, also inside the workspace | `Edit`/`Write`; path inside the worktree or sibling worktrees |
+| `edit_file` / `edit` | `{ Path, Target, Replacement }` + `locations` | Yes | same as `write_file` |
+| `run_command` / `execute` | `{ CommandLine, WaitMsBeforeAsync, toolSummary }` | Yes | `Bash` allows any command. `Bash(git:*)` etc. allow it only if every shell segment matches. Command substitution is never pre-approved. |
+| `search_web` / `search` | `{ query }` | **No** | — (see below) |
+| `mcp_<server>_<tool>` / `other` | the tool's arguments + `toolSummary` | Yes | `mcp__<server>` / `mcp__<server>__<tool>`. The server is matched against the session's configured MCP server names, longest first; unknown servers are denied. |
 
-**agy's own rules.** agy only asks the client about actions its own permission settings don't already decide ("Your permission rules still apply"). Keep agy's permission settings at their defaults, so it asks rather than auto-allowing, for the user that runs Cyrus. Cyrus does not edit those settings.
+Notes from the capture:
 
-**Automatic approval.** `toolApprovalMode: "auto"` keeps Antigravity on the allowlist. agy's native auto mode isn't exposed as an ACP setting that Cyrus can confirm keeps Cyrus's workspace and deny boundaries, so Cyrus doesn't enable it.
+- **No dedicated agy tools for file operations or fetching.** agy moves, deletes, searches and lists files, and fetches URLs, with `run_command` (`mv`, `rm`, `grep`, `ls`, `curl`). Those calls are governed by your `Bash(…)` rules; `WebFetch` entries don't apply to agy.
+- **Web search is not gated.** agy runs `search_web` without asking the client, so Cyrus cannot block it over ACP. If web search must be off, turn it off in agy's own settings for the user that runs Cyrus.
+- **No client file system.** agy does not route file reads or writes through the client `fs/*` methods, even though Cyrus advertises them; it uses its own tools above. Cyrus still enforces the same roots if an agy build does use `fs/*`.
+- **agy's own rules come first.** agy only asks about actions its permission settings don't already decide (in-workspace reads are auto-allowed by default). Keep agy at its default `default` mode ("Ask before edits and commands") for the Cyrus user. Cyrus never switches agy's mode and denies `switch_mode` requests.
+
+**Automatic approval.** `toolApprovalMode: "auto"` keeps Antigravity on the allowlist. agy offers an `auto` session mode, but switching to it would let agy approve edits and commands without asking Cyrus, which would bypass Cyrus's workspace and deny boundaries. So Cyrus doesn't enable it.
 
 ## Evidence status
 

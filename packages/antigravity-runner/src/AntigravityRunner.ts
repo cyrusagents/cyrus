@@ -113,6 +113,7 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 	private stderrTail = "";
 	private killTimers: NodeJS.Timeout[] = [];
 	private sessionCanClose = false;
+	private mcpServerNames: string[] = [];
 	/** System prompt still to deliver in the first prompt (agy without append support). */
 	private pendingSystemPrompt: string | undefined;
 
@@ -123,6 +124,7 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 		this.mapper = new AcpEventMapper({
 			workingDirectory: config.workingDirectory,
 			getSessionId: () => this.sessionInfo?.sessionId || "pending",
+			getMcpServerNames: () => this.mcpServerNames,
 			emitMessage: (message) => this.emit("message", message),
 		});
 		this.policy = new PermissionPolicy({
@@ -404,6 +406,9 @@ export class AntigravityRunner extends EventEmitter implements IAgentRunner {
 				`[AntigravityRunner] Skipping MCP server ${skipped.name}: ${skipped.reason}`,
 			);
 		}
+		// agy names MCP tools `mcp_<server>_<tool>`; resolve them against these.
+		this.mcpServerNames = acpMcp.servers.map((server) => server.name);
+		this.policy.setMcpServerNames(this.mcpServerNames);
 		const cwd = this.config.workingDirectory || process.cwd();
 		const base = { cwd, mcpServers: acpMcp.servers };
 
