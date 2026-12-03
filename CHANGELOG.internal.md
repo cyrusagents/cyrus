@@ -4,6 +4,15 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+### Changed
+
+- `ClaudeRunner` resolves the SDK 0.3.334 `mcpServersDelivery` option through a bounded policy (`packages/claude-runner/src/mcp-delivery.ts`): bundled runtime and custom executables >= 2.1.326 use `initialize`; older/unknown custom executables and `spawnClaudeCodeProcess` overrides use `argv`; explicit `initialize` against a known-older executable is rejected. New `ClaudeRunnerConfig.mcpServersDelivery` overrides the policy. ([CYPACK-1673](https://linear.app/cyrusai/issue/CYPACK-1673/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1640](https://github.com/cyrusagents/cyrus/pull/1640))
+- Runtime provenance pins the 0.3.334 darwin-arm64 native executable digest and asserts it against the workspace-installed artifact, not only fixture copies. ([#1640](https://github.com/cyrusagents/cyrus/pull/1640))
+- Dependency overrides stay in `pnpm-workspace.yaml` with all existing floors; the stray root `package.json` overrides were dropped (they replaced the workspace floors and downgraded `@opentelemetry/core` 2.12.1→2.8.0), and bounded `cross-spawn` and `ws` floors cover GHSA-ghv9-86vm-4v8m and GHSA-37g9-w4hg-h9qr. ([#1640](https://github.com/cyrusagents/cyrus/pull/1640))
+- Published immutable test candidate `0.2.87-test.3` through [OIDC workflow run 46834367953](https://github.com/cyrusagents/cyrus/actions/runs/46834367953) with Agent SDK 0.3.334 / Claude Code 2.1.334 provenance; the stable `latest` tag remains unchanged. ([CYPACK-1673](https://linear.app/cyrusai/issue/CYPACK-1673/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1640](https://github.com/cyrusagents/cyrus/pull/1640))
+- Cyrus intentionally leaves `settings.autoCompactWindow` and `settings.modelSettings` unset so SDK 0.3.334's per-model policy applies (near 400K on most current 1M models), while loaded user/project/local Claude settings remain the supported 1M opt-out. New `resume_target_not_found`, `consumer_terms_review_in_terminal`, and `consumer_terms_accept_on_web` startup reasons are forwarded unchanged as terminal SDK results; Cyrus does not relabel them as provider failures. ([CYPACK-1673](https://linear.app/cyrusai/issue/CYPACK-1673/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1640](https://github.com/cyrusagents/cyrus/pull/1640))
+- Retained the provenance-bound [installed configured-sandbox acceptance record](apps/f1/test-drives/2026-12-02-cypack-1673-installed-runtime-v0.2.87-test.3.md) for published core/runner 0.2.87-test.3: ordered Read → foreground Bash → exact marker, non-error result, no lost writes or pending work, and clean stop on the preserved identity and sandbox. ([CYPACK-1673](https://linear.app/cyrusai/issue/CYPACK-1673/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1640](https://github.com/cyrusagents/cyrus/pull/1640))
+
 ## [0.2.86] - 2026-11-25
 
 - Release 0.2.86 (CYPACK-1661); no internal-only changes since 0.2.85.
