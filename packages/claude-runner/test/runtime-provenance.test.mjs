@@ -17,7 +17,7 @@ const testRelease = {
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
 	sourceSha: commit,
-	version: "0.2.87-test.3",
+	version: "0.2.87-test.4",
 };
 const expectedProvenance = () => ({
 	artifacts: {
@@ -25,12 +25,12 @@ const expectedProvenance = () => ({
 			sha256: "d".repeat(64),
 		},
 		core: {
-			path: "packages/cyrus-core-0.2.87-test.3.tgz",
+			path: "packages/cyrus-core-0.2.87-test.4.tgz",
 			sha256: "e".repeat(64),
 			treeSha256,
 		},
 		runner: {
-			path: "packages/cyrus-claude-runner-0.2.87-test.3.tgz",
+			path: "packages/cyrus-claude-runner-0.2.87-test.4.tgz",
 			sha256: "f".repeat(64),
 			treeSha256,
 		},
@@ -60,7 +60,7 @@ const expectedProvenance = () => ({
 	installed: {
 		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.335" },
 		apiSdk: { name: "@anthropic-ai/sdk", version: "1.16.0" },
-		core: { name: "cyrus-core", version: "0.2.87-test.3" },
+		core: { name: "cyrus-core", version: "0.2.87-test.4" },
 		native: {
 			claudeCodeVersion: "2.1.335",
 			executableSha256:
@@ -68,7 +68,7 @@ const expectedProvenance = () => ({
 			name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
 			version: "0.3.335",
 		},
-		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.3" },
+		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.4" },
 	},
 	schemaVersion: 1,
 	source: {
