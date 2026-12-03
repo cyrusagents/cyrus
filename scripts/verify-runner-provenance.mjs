@@ -38,13 +38,13 @@ export const REQUIRED_PROVENANCE = {
 		subscriptionType: "max",
 	},
 	installed: {
-		agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.334"],
+		agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.335"],
 		apiSdk: ["@anthropic-ai/sdk", "1.16.0"],
 		core: ["cyrus-core", "0.2.87-test.3"],
-		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.334"],
-		nativeClaudeCodeVersion: "2.1.334",
+		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.335"],
+		nativeClaudeCodeVersion: "2.1.335",
 		nativeExecutableSha256:
-			"99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d",
+			"b76fab0438c7eecafb5461d11bec1fa038268f393795bed932f3b124bb12d27c",
 		runner: ["cyrus-claude-runner", "0.2.87-test.3"],
 	},
 	source: {
