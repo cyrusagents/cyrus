@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-## [0.2.87-test.3] - 2026-12-02
+## [0.2.87-test.4] - 2026-12-03
 
 ### Changed
 
@@ -12,24 +12,24 @@ All notable changes to this project will be documented in this file.
 
 ### Packages
 
-- cyrus-cloudflare-tunnel-client@0.2.87-test.3
-- cyrus-mcp-tools@0.2.87-test.3
-- cyrus-core@0.2.87-test.3
-- cyrus-claude-runner@0.2.87-test.3
-- cyrus-config-updater@0.2.87-test.3
-- cyrus-linear-event-transport@0.2.87-test.3
-- cyrus-github-event-transport@0.2.87-test.3
-- cyrus-gitlab-event-transport@0.2.87-test.3
-- cyrus-slack-event-transport@0.2.87-test.3
-- cyrus-zulip-event-transport@0.2.87-test.3
-- cyrus-plane-event-transport@0.2.87-test.3
-- cyrus-simple-agent-runner@0.2.87-test.3
-- cyrus-opencode-runner@0.2.87-test.3
-- cyrus-codex-runner@0.2.87-test.3
-- cyrus-cursor-runner@0.2.87-test.3
-- cyrus-gemini-runner@0.2.87-test.3
-- cyrus-edge-worker@0.2.87-test.3
-- cyrus-ai@0.2.87-test.3
+- cyrus-cloudflare-tunnel-client@0.2.87-test.4
+- cyrus-mcp-tools@0.2.87-test.4
+- cyrus-core@0.2.87-test.4
+- cyrus-claude-runner@0.2.87-test.4
+- cyrus-config-updater@0.2.87-test.4
+- cyrus-linear-event-transport@0.2.87-test.4
+- cyrus-github-event-transport@0.2.87-test.4
+- cyrus-gitlab-event-transport@0.2.87-test.4
+- cyrus-slack-event-transport@0.2.87-test.4
+- cyrus-zulip-event-transport@0.2.87-test.4
+- cyrus-plane-event-transport@0.2.87-test.4
+- cyrus-simple-agent-runner@0.2.87-test.4
+- cyrus-opencode-runner@0.2.87-test.4
+- cyrus-codex-runner@0.2.87-test.4
+- cyrus-cursor-runner@0.2.87-test.4
+- cyrus-gemini-runner@0.2.87-test.4
+- cyrus-edge-worker@0.2.87-test.4
+- cyrus-ai@0.2.87-test.4
 
 ## [0.2.86] - 2026-11-25
 

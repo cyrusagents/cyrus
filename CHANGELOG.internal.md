@@ -4,7 +4,7 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
-## [0.2.87-test.3] - 2026-12-02
+## [0.2.87-test.4] - 2026-12-03
 
 ### Changed
 
