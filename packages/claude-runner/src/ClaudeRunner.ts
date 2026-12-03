@@ -819,6 +819,11 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					// claude.ai connectors.
 					strictMcpConfig: this.config.strictMcpConfig ?? true,
 					hooks: this.buildHooksWithPendingWorkRecorder(),
+					// Cyrus-managed plugins are pre-scaffolded local paths, so they are
+					// available on the first headless start without a marketplace fetch.
+					// Claude Code 2.1.335 may defer a plugin fetched during its first
+					// headless start until a later start/reload; do not opt into a hidden
+					// synchronous-install override for third-party user plugins.
 					...(this.config.plugins?.length && { plugins: this.config.plugins }),
 					...(skills !== undefined && { skills }),
 					...(this.config.tools !== undefined && { tools: this.config.tools }),

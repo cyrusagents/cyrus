@@ -30,6 +30,27 @@ afterEach(() => {
 });
 
 describe("Cyrus permission policy", () => {
+	it("passes pre-scaffolded local plugins without requesting a synchronous fetch", async () => {
+		const root = mkdtempSync(join(tmpdir(), "cyrus-local-plugin-"));
+		roots.push(root);
+		const pluginPath = join(root, "cyrus-skills-plugin");
+		mkdirSync(pluginPath);
+		vi.mocked(query).mockImplementation(
+			async function* () {} as unknown as typeof query,
+		);
+		const runner = new ClaudeRunner({
+			workingDirectory: root,
+			cyrusHome: root,
+			plugins: [{ type: "local", path: pluginPath }],
+		});
+
+		await runner.start("Check local plugin startup");
+
+		const options = vi.mocked(query).mock.calls[0]?.[0].options;
+		expect(options?.plugins).toEqual([{ type: "local", path: pluginPath }]);
+		expect(options?.env).not.toHaveProperty("CLAUDE_CODE_SYNC_PLUGIN_INSTALL");
+	});
+
 	it.each([
 		["first party", {}],
 		["Bedrock", { CLAUDE_CODE_USE_BEDROCK: "1" }],
