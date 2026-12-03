@@ -10,7 +10,7 @@ import {
 
 const treeSha256 = "a".repeat(64);
 const commit = "b".repeat(40);
-const featureCommit = "71c2e07874d6b5036ce79f392b795a5c41be1a21";
+const featureCommit = "52b9b676575ea0437b61b85b12607d643bf98f71";
 const prHead = "c".repeat(40);
 const testRelease = {
 	channel: "test",
@@ -74,7 +74,7 @@ const expectedProvenance = () => ({
 	source: {
 		commit,
 		featureCommit,
-		pullRequest: 1640,
+		pullRequest: 1642,
 		repository: "cyrusagents/cyrus",
 	},
 });
@@ -114,7 +114,7 @@ const observedProvenance = (expected) => ({
 		featureCommitInCandidate: true,
 		featureCommitInPrHead: true,
 		prHead,
-		pullRequest: 1640,
+		pullRequest: 1642,
 		repository: "cyrusagents/cyrus",
 		trackedClean: true,
 	},
