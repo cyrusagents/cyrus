@@ -32,6 +32,7 @@ export type {
 	AgentMessage,
 	AgentPendingWork,
 	AgentRunnerConfig,
+	AgentRunnerStopReason,
 	AgentSessionInfo,
 	AgentUserMessage,
 	AskUserQuestion,

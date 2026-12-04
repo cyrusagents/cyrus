@@ -342,8 +342,12 @@ export interface IAgentRunner {
 	 *   runner.stop();
 	 * }
 	 * ```
+	 *
+	 * @param reason Why the session is being stopped. Runners record this as
+	 * explicit stop intent so a stop is never confused with a transport or
+	 * restore failure (CYPACK-1676). Defaults to `"user_stop"`.
 	 */
-	stop(): void;
+	stop(reason?: AgentRunnerStopReason): void;
 
 	/**
 	 * Interrupt the current turn without killing the session.
@@ -426,6 +430,18 @@ export interface IAgentRunner {
 	 */
 	getFormatter(): IMessageFormatter;
 }
+
+/**
+ * Why a runner was stopped. Only `"user_stop"` is a person pressing stop;
+ * the others are programmatic and must not be reported as a user abort.
+ */
+export type AgentRunnerStopReason =
+	| "user_stop"
+	| "unassigned"
+	| "issue_terminal"
+	| "repository_removed"
+	| "replacement"
+	| "shutdown";
 
 export type JsonValue =
 	| string

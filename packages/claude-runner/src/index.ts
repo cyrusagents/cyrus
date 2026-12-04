@@ -25,8 +25,14 @@ export {
 	type IMessageFormatter,
 } from "./formatter.js";
 export {
+	CYRUS_REQUEST_ID_HEADER,
+	CYRUS_RESTORE_ID_HEADER,
 	HttpSessionStore,
 	type HttpSessionStoreOptions,
+	isRunScopedSessionStore,
+	type RunScopedSessionStore,
+	type SessionStoreRestoreEvent,
+	type SessionStoreRunContext,
 } from "./HttpSessionStore.js";
 export { buildHomeDirectoryDisallowedTools } from "./home-directory-restrictions.js";
 export {
@@ -41,6 +47,15 @@ export {
 	CYRUS_SESSION_ENV,
 	normalizeMcpHttpTransport,
 } from "./session-env.js";
+export {
+	describeSessionRestoreFailure,
+	findSessionStoreError,
+	isSessionStoreError,
+	SessionStoreError,
+	type SessionStoreErrorCode,
+	type SessionStoreOperation,
+	type SessionStoreStage,
+} from "./session-store-errors.js";
 export type {
 	APIAssistantMessage,
 	APIUserMessage,

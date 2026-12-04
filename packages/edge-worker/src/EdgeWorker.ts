@@ -14,6 +14,8 @@ import type {
 import {
 	buildBaseSessionEnv,
 	ClaudeRunner,
+	describeSessionRestoreFailure,
+	findSessionStoreError,
 	HttpSessionStore,
 	normalizeMcpHttpTransport,
 	userPluginSkillsEnabled,
@@ -3119,7 +3121,7 @@ ${taskSection}`;
 		for (const runner of agentRunners) {
 			if (runner) {
 				try {
-					runner.stop();
+					runner.stop("shutdown");
 				} catch (error) {
 					this.logger.error("Error stopping Claude runner:", error);
 				}
@@ -3624,7 +3626,7 @@ ${taskSection}`;
 							);
 							if (runner) {
 								// Stop the agent process
-								runner.stop();
+								runner.stop("repository_removed");
 								this.logger.debug(
 									`  ✅ Stopped Claude runner for session ${session.id}`,
 								);
@@ -3942,7 +3944,7 @@ ${taskSection}`;
 				`Stopping agent runner for ${message.workItemIdentifier} (issue terminal)`,
 			);
 			this.agentSessionManager.requestSessionStop(session.id);
-			session.agentRunner?.stop();
+			session.agentRunner?.stop("issue_terminal");
 		}
 
 		// Post a response activity to each stopped session's Linear thread,
@@ -4025,7 +4027,7 @@ ${taskSection}`;
 					);
 					for (const session of sessions) {
 						this.agentSessionManager.requestSessionStop(session.id);
-						session.agentRunner?.stop();
+						session.agentRunner?.stop("unassigned");
 					}
 					return;
 				}
@@ -5271,7 +5273,7 @@ ${taskSection}`;
 			// Either a second stop within window, or a non-warm runner — full kill
 			this.agentSessionManager.requestSessionStop(agentSessionId);
 			if (existingRunner) {
-				existingRunner.stop();
+				existingRunner.stop("user_stop");
 				log.info(
 					isDoubleStop
 						? `Double-stop: fully aborted session ${agentSessionId}`
@@ -5796,7 +5798,7 @@ ${taskSection}`;
 		for (const session of sessions) {
 			this.logger.info(`Stopping agent runner for issue ${issue.identifier}`);
 			this.agentSessionManager.requestSessionStop(session.id);
-			session.agentRunner?.stop();
+			session.agentRunner?.stop("unassigned");
 		}
 
 		// Post ONE farewell comment on the issue (not in any thread) if there were active sessions
@@ -5827,10 +5829,42 @@ ${taskSection}`;
 	}
 
 	/**
-	 * Handle Claude session error
-	 * Silently ignores AbortError (user-initiated stop), logs other errors
+	 * Handle Claude session error.
+	 *
+	 * Runners only emit an error when no stop was requested (stops end the
+	 * run quietly), so restore failures and aborts without stop intent are
+	 * real failures: for issue sessions they are posted to the session
+	 * timeline and the session is marked errored, instead of leaving it at
+	 * "Getting started" (CYPACK-1676).
 	 */
-	private async handleClaudeError(error: Error): Promise<void> {
+	private async handleClaudeError(
+		error: Error,
+		session?: { sessionId: string; platform: "linear" | "github" | "gitlab" },
+	): Promise<void> {
+		const storeError = findSessionStoreError(error);
+		const unexpectedAbort = error.name === "UnexpectedAbortError";
+		if (session && (storeError || unexpectedAbort)) {
+			const body = storeError
+				? describeSessionRestoreFailure(storeError)
+				: "The Claude session ended unexpectedly before finishing (it was aborted without a stop request). No work was lost from the saved history. Send a new message to retry.";
+			this.logger.warn(
+				storeError
+					? "Claude session restore failed; reporting to the session"
+					: "Claude session aborted without stop intent; reporting to the session",
+				{
+					sessionId: session.sessionId,
+					platform: session.platform,
+					...(storeError?.toLogFields() ?? {}),
+				},
+			);
+			try {
+				await this.agentSessionManager.failSession(session.sessionId, body);
+			} catch (postError) {
+				this.logger.error("Failed to report session failure:", postError);
+			}
+			return;
+		}
+
 		// AbortError is expected when user stops Claude process, don't log it
 		// Check by name since the SDK's AbortError class may not match our imported definition
 		const isAbortError =
@@ -7242,7 +7276,8 @@ ${input.userComment}
 			onMessage: (message: SDKMessage) => {
 				this.handleClaudeMessage(sessionId, message, repository.id);
 			},
-			onError: (error: Error) => this.handleClaudeError(error),
+			onError: (error: Error) =>
+				this.handleClaudeError(error, { sessionId, platform: sessionPlatform }),
 			createAskUserQuestionCallback: (sid, wid) =>
 				this.createAskUserQuestionCallback(sid, wid)!,
 			requireLinearWorkspaceId,
@@ -7956,7 +7991,7 @@ ${input.userComment}
 
 		// Stop existing runner if it's not running
 		if (existingRunner) {
-			existingRunner.stop();
+			existingRunner.stop("replacement");
 		}
 
 		// Get issueId from issueContext (preferred) or deprecated issueId field

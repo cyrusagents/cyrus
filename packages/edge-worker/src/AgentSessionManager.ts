@@ -1618,6 +1618,23 @@ export class AgentSessionManager extends EventEmitter {
 	}
 
 	/**
+	 * Report a run that failed before producing a result (e.g. a failed
+	 * session restore): post the explanation as an error activity and mark the
+	 * session errored, so the timeline does not stay at "Getting started".
+	 * Stop-vs-failure is decided by the runner from its own stop intent (a
+	 * stopped run never emits an error), so a stale stop request left by an
+	 * earlier runner must not suppress this report.
+	 */
+	async failSession(sessionId: string, body: string): Promise<void> {
+		const session = this.sessions.get(sessionId);
+		if (!session) return;
+		this.activeTasksBySession.delete(sessionId);
+		this.bufferedAssistantEntryBySession.delete(sessionId);
+		await this.updateSessionStatus(sessionId, AgentSessionStatus.Error);
+		await this.createErrorActivity(sessionId, body);
+	}
+
+	/**
 	 * Create an elicitation activity
 	 */
 	async createElicitationActivity(
