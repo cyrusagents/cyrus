@@ -6,34 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- Updated the Claude runtime to [`@anthropic-ai/claude-agent-sdk` 0.3.336](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03336) and [`@anthropic-ai/sdk` 1.17.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.17.0), bringing Claude Code 2.1.336, host-reported permission-decision classification, resilient Remote Control uploads, and clearer background-agent failures alongside the earlier Interrupt hook, PDF result-timing, MCP reliability, cache-boundary, and browser transport updates. API calls now retry eligible mid-response connection drops and surface richer structured connection and API errors. Cyrus restores MCP resource discovery in full engineering sessions and intentionally adopts the SDK's per-model auto-compaction default: most current 1M models compact near 400K, reducing repeated-context cost at the tradeoff of earlier summarization; operators who need the prior 1M window can retain it through Claude's supported `modelSettings.<model>.autoCompactWindow` setting. Cyrus-managed skills are pre-scaffolded local plugins and remain available on the first session; a third-party plugin that Claude Code fetches during its first headless start is supported from a later session or SDK reload, matching Claude Code 2.1.336 rather than forcing an undocumented synchronous install. Self-hosted setups that point Cyrus at a custom Claude Code executable older than 2.1.326 (or a custom process launcher) automatically keep command-line MCP delivery so their servers continue to load, while an explicit unsupported initialization request fails early with an upgrade message. Cyrus-generated relays remain synthetic, human Linear and Slack messages remain ordinary SDK user messages, and the coordinated package graph installs under npm 10, 11, and 12. ([CYPACK-1674](https://linear.app/cyrusai/issue/CYPACK-1674/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [CYPACK-1675](https://linear.app/cyrusai/issue/CYPACK-1675/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1642](https://github.com/cyrusagents/cyrus/pull/1642); supersedes [CYPACK-1673](https://linear.app/cyrusai/issue/CYPACK-1673/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest) and [#1640](https://github.com/cyrusagents/cyrus/pull/1640))
-
-## [0.2.87-test.5] - 2026-12-04
-
-### Changed
-
-- Prepared an immutable test-channel candidate for the Anthropic Agent SDK 0.3.336 and API SDK 1.17.0 update. This is a prerelease validation artifact; stable npm tags remain unchanged. ([CYPACK-1675](https://linear.app/cyrusai/issue/CYPACK-1675/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1644](https://github.com/cyrusagents/cyrus/pull/1644))
-
-### Packages
-
-- cyrus-cloudflare-tunnel-client@0.2.87-test.5
-- cyrus-mcp-tools@0.2.87-test.5
-- cyrus-core@0.2.87-test.5
-- cyrus-claude-runner@0.2.87-test.5
-- cyrus-config-updater@0.2.87-test.5
-- cyrus-linear-event-transport@0.2.87-test.5
-- cyrus-github-event-transport@0.2.87-test.5
-- cyrus-gitlab-event-transport@0.2.87-test.5
-- cyrus-slack-event-transport@0.2.87-test.5
-- cyrus-zulip-event-transport@0.2.87-test.5
-- cyrus-plane-event-transport@0.2.87-test.5
-- cyrus-simple-agent-runner@0.2.87-test.5
-- cyrus-opencode-runner@0.2.87-test.5
-- cyrus-codex-runner@0.2.87-test.5
-- cyrus-cursor-runner@0.2.87-test.5
-- cyrus-gemini-runner@0.2.87-test.5
-- cyrus-edge-worker@0.2.87-test.5
-- cyrus-ai@0.2.87-test.5
+- Updated the Claude runtime to [`@anthropic-ai/claude-agent-sdk` 0.3.336](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03336) and [`@anthropic-ai/sdk` 1.17.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.17.0), bringing Claude Code 2.1.336, host-reported permission-decision classification, resilient Remote Control uploads, and clearer background-agent failures alongside the earlier Interrupt hook, PDF result-timing, MCP reliability, cache-boundary, and browser transport updates. API calls now retry eligible mid-response connection drops and surface richer structured connection and API errors. Cyrus restores MCP resource discovery in full engineering sessions and intentionally adopts the SDK's per-model auto-compaction default: most current 1M models compact near 400K, reducing repeated-context cost at the tradeoff of earlier summarization; operators who need the prior 1M window can retain it through Claude's supported `modelSettings.<model>.autoCompactWindow` setting. Cyrus-managed skills are pre-scaffolded local plugins and remain available on the first session; a third-party plugin that Claude Code fetches during its first headless start is supported from a later session or SDK reload, matching Claude Code 2.1.336 rather than forcing an undocumented synchronous install. Self-hosted setups that point Cyrus at a custom Claude Code executable older than 2.1.326 (or a custom process launcher) automatically keep command-line MCP delivery so their servers continue to load, while an explicit unsupported initialization request fails early with an upgrade message. Cyrus-generated relays remain synthetic, human Linear and Slack messages remain ordinary SDK user messages, and the coordinated package graph installs under npm 10, 11, and 12. ([CYPACK-1675](https://linear.app/cyrusai/issue/CYPACK-1675/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1644](https://github.com/cyrusagents/cyrus/pull/1644); supersedes [CYPACK-1674](https://linear.app/cyrusai/issue/CYPACK-1674/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest) and [#1642](https://github.com/cyrusagents/cyrus/pull/1642))
 
 ## [0.2.86] - 2026-11-25
 
