@@ -801,7 +801,7 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					// Deliberately do not set settings.autoCompactWindow or
 					// settings.modelSettings here. Cyrus adopts Claude Code's
 					// per-model auto-compaction policy (near 400K for most current
-					// 1M models as of SDK 0.3.335). Operators who need a 1M window
+					// 1M models as of SDK 0.3.336). Operators who need a 1M window
 					// can retain it through their loaded Claude modelSettings; Cyrus
 					// must not shadow that supported settings-file override.
 					...(this.config.autoMemoryDirectory && {
@@ -821,7 +821,7 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					hooks: this.buildHooksWithPendingWorkRecorder(),
 					// Cyrus-managed plugins are pre-scaffolded local paths, so they are
 					// available on the first headless start without a marketplace fetch.
-					// Claude Code 2.1.335 may defer a plugin fetched during its first
+					// Claude Code 2.1.336 may defer a plugin fetched during its first
 					// headless start until a later start/reload; do not opt into a hidden
 					// synchronous-install override for third-party user plugins.
 					...(this.config.plugins?.length && { plugins: this.config.plugins }),
