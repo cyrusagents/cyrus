@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- When Cyrus cannot restore a previous Claude session (for example, the saved history stops arriving mid-response), the Linear session now shows an error explaining what failed and how to retry, instead of staying at "Getting started". Restore timeouts are no longer recorded as user stops, and a real stop during a restore still ends quietly. ([CYPACK-1676](https://linear.app/cyrusai/issue/CYPACK-1676), [#1645](https://github.com/cyrusagents/cyrus/pull/1645))
+
+### Changed
+
+- Long Claude sessions are restored from Cyrus Hosted in ordered, size-bounded pages, with complete-history checks before Claude starts, instead of one unbounded download. If the history can't be restored completely, Cyrus reports an error and never resumes with partial history. Older Cyrus Hosted servers keep working through the previous restore path. ([CYPACK-1676](https://linear.app/cyrusai/issue/CYPACK-1676), [#1645](https://github.com/cyrusagents/cyrus/pull/1645))
+
 ## [0.2.86] - 2026-11-25
 
 ### Added
