@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Add a runnable floo sandbox example for pairing a temporary worker with Cyrus Hosted.
+
 ## [0.2.86] - 2026-11-25
 
 ### Added
