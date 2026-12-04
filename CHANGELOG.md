@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Add a runnable floo sandbox example for pairing a temporary worker with Cyrus Hosted.
+- Add a runnable floo sandbox example for pairing a temporary worker with Cyrus Hosted. ([#1643](https://github.com/cyrusagents/cyrus/pull/1643))
 
 ## [0.2.86] - 2026-11-25
 
