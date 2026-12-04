@@ -16,7 +16,7 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [0.2.87-test.5] - 2026-12-04
 
-- Prepared the coordinated immutable test-channel graph for Agent SDK 0.3.336 / Claude Code 2.1.336 and API SDK 1.17.0. The mandatory inventory remains 26 default tools plus three MCP resource-discovery tools, and stable npm tags are not targeted. ([CYPACK-1675](https://linear.app/cyrusai/issue/CYPACK-1675/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest))
+- Prepared the coordinated immutable test-channel graph for Agent SDK 0.3.336 / Claude Code 2.1.336 and API SDK 1.17.0. The mandatory inventory remains 26 default tools plus three MCP resource-discovery tools, and stable npm tags are not targeted. ([CYPACK-1675](https://linear.app/cyrusai/issue/CYPACK-1675/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1644](https://github.com/cyrusagents/cyrus/pull/1644))
 
 ## [0.2.86] - 2026-11-25
 

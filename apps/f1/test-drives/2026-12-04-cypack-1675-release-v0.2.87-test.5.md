@@ -1,7 +1,7 @@
 # CYPACK-1675: Cyrus 0.2.87-test.5 candidate verification
 
-**Date:** 2026-12-04  
-**Reviewed feature source:** `7eb7b05b35d96a4c2f8242dcfb5e70fd18509ca4`  
+**Date:** 2026-12-04
+**Reviewed feature source:** `7eb7b05b35d96a4c2f8242dcfb5e70fd18509ca4` ([cyrus#1644](https://github.com/cyrusagents/cyrus/pull/1644))
 **Goal:** Publish an immutable OIDC test candidate containing Anthropic Agent SDK 0.3.336 and API SDK 1.17.0, then provide the exact `cyrus-core` pin required by Hosted.
 
 ## Candidate payload

@@ -12,7 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- Prepared an immutable test-channel candidate for the Anthropic Agent SDK 0.3.336 and API SDK 1.17.0 update. This is a prerelease validation artifact; stable npm tags remain unchanged. ([CYPACK-1675](https://linear.app/cyrusai/issue/CYPACK-1675/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest))
+- Prepared an immutable test-channel candidate for the Anthropic Agent SDK 0.3.336 and API SDK 1.17.0 update. This is a prerelease validation artifact; stable npm tags remain unchanged. ([CYPACK-1675](https://linear.app/cyrusai/issue/CYPACK-1675/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1644](https://github.com/cyrusagents/cyrus/pull/1644))
 
 ### Packages
 
