@@ -14,6 +14,10 @@ This changelog documents internal development changes, refactors, tooling update
 - Claude Code 2.1.335's deferred first-headless-start plugin fetch does not delay Cyrus-managed skills: EdgeWorker scaffolds those local path plugins before accepting sessions, and the runner forwards them directly without the undocumented synchronous-install override. Optional third-party plugins remain Claude Code-owned and become available after a later start or SDK reload when first fetched headlessly. Cyrus does not inspect the removed Agent subtool-list prefix, and it consumes Read results in-call rather than retaining PDF `file.outputDir` paths. ([CYPACK-1674](https://linear.app/cyrusai/issue/CYPACK-1674/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1642](https://github.com/cyrusagents/cyrus/pull/1642))
 - Recorded the provenance-bound [installed configured-sandbox acceptance](apps/f1/test-drives/2026-12-03-cypack-1674-installed-runtime-v0.2.87-test.4.md) for published core/runner 0.2.87-test.4: ordered Read → foreground Bash → exact marker, non-error result, no lost writes or pending work, and clean stop on the preserved identity and sandbox. ([CYPACK-1674](https://linear.app/cyrusai/issue/CYPACK-1674/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1642](https://github.com/cyrusagents/cyrus/pull/1642))
 
+## [0.2.87-test.5] - 2026-12-04
+
+- Prepared the coordinated immutable test-channel graph for Agent SDK 0.3.336 / Claude Code 2.1.336 and API SDK 1.17.0. The mandatory inventory remains 26 default tools plus three MCP resource-discovery tools, and stable npm tags are not targeted. ([CYPACK-1675](https://linear.app/cyrusai/issue/CYPACK-1675/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest))
+
 ## [0.2.86] - 2026-11-25
 
 - Release 0.2.86 (CYPACK-1661); no internal-only changes since 0.2.85.

@@ -1,6 +1,6 @@
 {
 	"name": "cyrus-core",
-	"version": "0.2.86",
+	"version": "0.2.87-test.5",
 	"description": "Core business logic for Cyrus",
 	"repository": {
 		"type": "git",
