@@ -53,6 +53,8 @@ cyrus auth <your-token>
 
 For Cyrus to create pull requests or merge requests, configure Git and your hosting CLI. See **[Git & GitHub Setup](./docs/GIT_GITHUB.md)** or **[Git & GitLab Setup](./docs/GIT_GITLAB.md)**.
 
+To try the same device flow on floo, run the [temporary worker example](./examples/floo/README.md).
+
 Keep Cyrus running as a persistent process:
 
 - **tmux**: `tmux new -s cyrus` then run `cyrus` (Ctrl+B, D to detach)
