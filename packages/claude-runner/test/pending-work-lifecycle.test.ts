@@ -89,11 +89,16 @@ function installMockQuery(mockQuery: ReturnType<typeof vi.mocked<any>>) {
 			work: { sessionCrons?: any[]; backgroundTasks?: any[] },
 			resultText: string,
 		) => Promise<void>;
+		endTurnWithMessage: (
+			work: { sessionCrons?: any[]; backgroundTasks?: any[] },
+			message: SDKMessage,
+		) => Promise<void>;
 	} = {
 		queryOptions: null,
 		emit: () => {},
 		endTurn: async () => {},
 		endTurnWithWork: async () => {},
+		endTurnWithMessage: async () => {},
 	};
 
 	mockQuery.mockImplementation(({ options, prompt }: any) => {
@@ -116,7 +121,7 @@ function installMockQuery(mockQuery: ReturnType<typeof vi.mocked<any>>) {
 			notify?.();
 		})();
 
-		state.endTurnWithWork = async (work, resultText) => {
+		state.endTurnWithMessage = async (work, message) => {
 			const stopMatchers = options.hooks?.Stop ?? [];
 			for (const matcher of stopMatchers) {
 				for (const hook of matcher.hooks) {
@@ -133,9 +138,11 @@ function installMockQuery(mockQuery: ReturnType<typeof vi.mocked<any>>) {
 					);
 				}
 			}
-			emitted.push(makeResultMessage(resultText));
+			emitted.push(message);
 			notify?.();
 		};
+		state.endTurnWithWork = (work, resultText) =>
+			state.endTurnWithMessage(work, makeResultMessage(resultText));
 		state.endTurn = (crons, resultText) =>
 			state.endTurnWithWork({ sessionCrons: crons }, resultText);
 
@@ -269,6 +276,36 @@ describe("ClaudeRunner pending-work lifecycle (CYPACK-1310)", () => {
 		await sessionPromise;
 	});
 
+	it("completes an is_error success result even when the pending-work snapshot is stale", async () => {
+		const state = installMockQuery(mockQuery);
+		const runner = new ClaudeRunner(defaultConfig, false);
+		const completed = new Promise<void>((resolve) => {
+			runner.on("complete", () => resolve());
+		});
+		const sessionPromise = runner.startStreaming("check an auto-reviewed tool");
+		await vi.waitFor(() => {
+			expect(state.queryOptions).not.toBeNull();
+		});
+
+		await state.endTurnWithMessage({ sessionCrons: [SESSION_CRON] }, {
+			...makeResultMessage("Tool review did not produce a verdict."),
+			is_error: true,
+			permission_denials: [
+				{
+					tool_name: "Bash",
+					tool_use_id: "tool-auto-1",
+					tool_input: { command: "pwd" },
+					auto_mode_unchecked: "no_verdict",
+				},
+			],
+		} as unknown as SDKMessage);
+
+		await completed;
+		expect(runner.hasPendingWork()).toBe(true);
+		expect(runner.isRunning()).toBe(false);
+		await sessionPromise;
+	});
+
 	it("holds the prompt open for an in-flight background task, then completes when it settles", async () => {
 		// A `Bash(run_in_background: true)` task is registered by the SDK and
 		// reported in the Stop hook's background_tasks. Verified against the
@@ -318,6 +355,8 @@ describe("ClaudeRunner pending-work lifecycle (CYPACK-1310)", () => {
 				subtype: "task_notification",
 				task_id: "task-1",
 				status: "completed",
+				reason: "unfinished_at_resume",
+				task_type: "shell",
 				output_file: "/tmp/task-1",
 				summary: "done",
 			},

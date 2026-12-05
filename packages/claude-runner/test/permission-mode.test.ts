@@ -291,6 +291,54 @@ describe("toolApprovalMode auto", () => {
 
 // Synthetic SDK contract fixtures, not recordings of authenticated model turns.
 describe("SDK 0.3.293+ result envelopes", () => {
+	it("preserves fail-closed auto-mode results and surfaces the terminal SDK error", async () => {
+		const root = mkdtempSync(join(tmpdir(), "cyrus-sdk-auto-mode-"));
+		roots.push(root);
+		const message = {
+			type: "result" as const,
+			subtype: "success" as const,
+			is_error: true,
+			result: "Automatic tool review did not produce a verdict.",
+			session_id: "sdk-auto-mode-unchecked",
+			permission_denials: [
+				{
+					tool_name: "Bash",
+					tool_use_id: "tool-auto-1",
+					tool_input: { command: "pwd" },
+					auto_mode_unchecked: "no_verdict" as const,
+				},
+			],
+		};
+		const terminalError = new Error(
+			"Automatic tool review did not produce a verdict.",
+		);
+		vi.mocked(query).mockImplementation(async function* () {
+			yield message;
+			throw terminalError;
+		} as unknown as typeof query);
+		const onMessage = vi.fn();
+		const onError = vi.fn();
+		const onComplete = vi.fn();
+		const runner = new ClaudeRunner({
+			workingDirectory: root,
+			cyrusHome: root,
+			onMessage,
+			onError,
+			onComplete,
+		});
+
+		await runner.start("Check fail-closed auto review");
+
+		expect(onMessage).toHaveBeenCalledExactlyOnceWith(message);
+		expect(runner.getMessages()).toEqual([message]);
+		expect(onError).toHaveBeenCalledExactlyOnceWith(terminalError);
+		expect(onComplete).not.toHaveBeenCalled();
+		const options = vi.mocked(query).mock.calls[0]?.[0].options;
+		expect(options?.env).not.toHaveProperty(
+			"CLAUDE_CODE_AUTO_MODE_UNCHECKED_POLICY",
+		);
+	});
+
 	it("preserves the managed sideload startup refusal", async () => {
 		const root = mkdtempSync(join(tmpdir(), "cyrus-sdk-sideload-refusal-"));
 		roots.push(root);

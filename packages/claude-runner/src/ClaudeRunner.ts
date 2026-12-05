@@ -939,7 +939,11 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					// pending work, and the result that follows completes the
 					// prompt here. Error results always complete: pending-work
 					// state may be stale when a turn dies mid-flight.
-					if (message.subtype === "success" && this.hasPendingWork()) {
+					if (
+						message.subtype === "success" &&
+						!message.is_error &&
+						this.hasPendingWork()
+					) {
 						this.logger.event("session_held_open_for_pending_work", {
 							sessionCronCount: this.pendingSessionCrons.length,
 							backgroundTaskCount: this.pendingBackgroundTasks.length,

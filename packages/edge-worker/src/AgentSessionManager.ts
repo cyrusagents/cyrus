@@ -373,7 +373,7 @@ export class AgentSessionManager extends EventEmitter {
 		const wasStopRequested = this.consumeStopRequest(sessionId);
 		const status = wasStopRequested
 			? AgentSessionStatus.Error
-			: resultMessage.subtype === "success"
+			: resultMessage.subtype === "success" && !resultMessage.is_error
 				? AgentSessionStatus.Complete
 				: AgentSessionStatus.Error;
 
@@ -398,7 +398,7 @@ export class AgentSessionManager extends EventEmitter {
 		// to its working state and the user can see what the session is
 		// waiting on.
 		const pendingWork =
-			resultMessage.subtype === "success"
+			resultMessage.subtype === "success" && !resultMessage.is_error
 				? this.getRunnerPendingWork(sessionId)
 				: null;
 		if (pendingWork) {
