@@ -1,0 +1,77 @@
+{
+	"schemaVersion": 1,
+	"issue": "CYPACK-1672",
+	"status": "PASS",
+	"acceptanceSatisfied": true,
+	"attemptedAt": "2026-12-01T16:29:00Z",
+	"publication": {
+		"workflowRun": "https://github.com/cyrusagents/cyrus/actions/runs/46689446493",
+		"candidateBranch": "cypack-1672-test-release-2",
+		"registryArtifactsMatchPublicationArtifacts": true,
+		"cleanInstallMatrixPassed": true,
+		"distTags": {
+			"test": "0.2.87-test.2",
+			"latest": "0.2.86"
+		}
+	},
+	"sessionWritesLost": false,
+	"provenance": {
+		"commit": "14998f0e3a84cc24817cf64391ba8e8da1fd29b8",
+		"featureCommit": "723abf126c289bc7f257ff7344c2600fc9146ccf",
+		"prHeadAtVerification": "4f48ad63330b2525a2bd47298c36a8beab2f6ca9",
+		"pullRequest": "cyrusagents/cyrus#1638",
+		"runnerTarballSha256": "0143a6cb7c62d2d871f9667699cba6e86b9b6bbc3341dfa1f3e1cb3995857ebc",
+		"coreTarballSha256": "da603d5356f7ec31390b50d3b40c02ffc5764abe9e2879df0093479b0eb67cd2",
+		"consumerLockSha256": "3113784ae28f4b943c49046f6ffe21fb88ba628e6b30161d8407f44bde2690c0",
+		"nativeExecutableSha256": "f6e6e83714cb7d73c65e2235e1df6a008f44e4668b3cfecc1dea9631c8159d12"
+	},
+	"package": "cyrus-claude-runner@0.2.87-test.2",
+	"installed": {
+		"agentSdk": "@anthropic-ai/claude-agent-sdk@0.3.333",
+		"apiSdk": "@anthropic-ai/sdk@1.15.0",
+		"native": "@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.333"
+	},
+	"identity": {
+		"accountEmailSha256": "d3f063f14875fb814af753daad734c68f131c5680ca5f190dc18e0a2fded380a",
+		"apiProvider": "firstParty",
+		"authMethod": "claude.ai",
+		"osUser": "agentops",
+		"subscriptionType": "max"
+	},
+	"configuration": {
+		"configDir": "/Users/agentops",
+		"sandbox": {
+			"allowUnsandboxedCommands": false,
+			"autoAllowBashIfSandboxed": true,
+			"enabled": true,
+			"filesystem": {
+				"allowRead": ["."],
+				"allowWrite": ["."]
+			}
+		},
+		"secureStorageConfigDir": ""
+	},
+	"claudeCodeVersion": "2.1.333",
+	"model": ["claude-haiku-5-5", "claude-opus-5-5"],
+	"elapsedMs": 3756,
+	"read": {
+		"filePath": "/private/tmp/cypack-1672-artifacts.AZKbOq/runtime-consumer/package.json",
+		"isError": false,
+		"resultReceived": true
+	},
+	"bash": {
+		"blockedPrematureAttempts": 0,
+		"command": "pwd",
+		"timeout": 10000,
+		"foreground": true,
+		"isError": false,
+		"resultReceived": true
+	},
+	"finalText": "SDK_RUNTIME_OK",
+	"result": {
+		"subtype": "success",
+		"isError": false,
+		"numTurns": 3
+	},
+	"cleanStop": true
+}

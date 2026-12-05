@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the Claude runtime to [`@anthropic-ai/claude-agent-sdk` 0.3.337](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03337) and [`@anthropic-ai/sdk` 1.17.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.17.0), bringing Claude Code 2.1.337, explicit human-origin attribution for streamed follow-ups, unfinished-task and API-route provenance, reliable replay of interrupted prompts, and fail-closed unchecked auto-mode actions alongside the earlier Interrupt hook, PDF result-timing, MCP reliability, cache-boundary, and browser transport updates. API calls now retry eligible mid-response connection drops and surface richer structured connection and API errors. Cyrus restores MCP resource discovery in full engineering sessions and intentionally adopts the SDK's per-model auto-compaction default: most current 1M models compact near 400K, reducing repeated-context cost at the tradeoff of earlier summarization; operators who need the prior 1M window can retain it through Claude's supported `modelSettings.<model>.autoCompactWindow` setting. Cyrus-managed skills are pre-scaffolded local plugins and remain available on the first session; a third-party plugin that Claude Code fetches during its first headless start is supported from a later session or SDK reload, matching Claude Code 2.1.337 rather than forcing an undocumented synchronous install. Self-hosted setups that point Cyrus at a custom Claude Code executable older than 2.1.326 (or a custom process launcher) automatically keep command-line MCP delivery so their servers continue to load, while an explicit unsupported initialization request fails early with an upgrade message. Cyrus-generated relays remain synthetic, human Linear and Slack messages carry explicit human origin, and the coordinated package graph installs under npm 10, 11, and 12. ([CYPACK-1677](https://linear.app/cyrusai/issue/CYPACK-1677/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1646](https://github.com/cyrusagents/cyrus/pull/1646); supersedes [CYPACK-1675](https://linear.app/cyrusai/issue/CYPACK-1675/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1644](https://github.com/cyrusagents/cyrus/pull/1644), [CYPACK-1674](https://linear.app/cyrusai/issue/CYPACK-1674/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), and [#1642](https://github.com/cyrusagents/cyrus/pull/1642))
+
 ## [0.2.86] - 2026-11-25
 
 ### Added
@@ -131,7 +135,6 @@ All notable changes to this project will be documented in this file.
 
 #### cyrus-ai
 - cyrus-ai@0.2.85
-
 ## [0.2.84] - 2026-11-24
 
 ### Fixed
