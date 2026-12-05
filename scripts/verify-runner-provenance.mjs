@@ -53,6 +53,16 @@ export const REQUIRED_PROVENANCE = {
 		repository: "cyrusagents/cyrus",
 	},
 };
+// The immutable installed-runtime receipt above remains bound to test.5. Keep
+// the workspace-native pin separate so a core-only test release can advance the
+// source SDK without rewriting historical runner provenance.
+export const WORKSPACE_AGENT_RUNTIME = {
+	agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.337"],
+	native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.337"],
+	nativeClaudeCodeVersion: "2.1.337",
+	nativeExecutableSha256:
+		"75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f",
+};
 const REQUIRED_TEST_RELEASE = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",

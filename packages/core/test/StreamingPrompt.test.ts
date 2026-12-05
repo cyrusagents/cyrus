@@ -11,6 +11,7 @@ describe("StreamingPrompt", () => {
 		expect(message).toMatchObject({
 			type: "user",
 			message: { role: "user", content: "human follow-up" },
+			origin: { kind: "human" },
 			session_id: "session",
 		});
 		expect(message).not.toHaveProperty("isSynthetic");
@@ -28,5 +29,6 @@ describe("StreamingPrompt", () => {
 			isSynthetic: true,
 			session_id: "session",
 		});
+		expect(message).not.toHaveProperty("origin");
 	});
 });

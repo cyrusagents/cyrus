@@ -37,7 +37,9 @@ export class StreamingPrompt {
 			},
 			parent_tool_use_id: null,
 			session_id: this.sessionId || "pending",
-			...(options?.isSynthetic ? { isSynthetic: true } : {}),
+			...(options?.isSynthetic
+				? { isSynthetic: true }
+				: { origin: { kind: "human" as const } }),
 		};
 
 		this.messageQueue.push(message);

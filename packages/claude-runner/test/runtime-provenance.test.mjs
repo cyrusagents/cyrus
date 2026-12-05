@@ -3,9 +3,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import {
-	REQUIRED_PROVENANCE,
 	sha256File,
 	validateRuntimeProvenance,
+	WORKSPACE_AGENT_RUNTIME,
 } from "../../../scripts/verify-runner-provenance.mjs";
 
 const treeSha256 = "a".repeat(64);
@@ -185,10 +185,10 @@ test("rejects a provenance record that names a different account", () => {
 	).toThrow(/intended Claude account/);
 });
 
-// The fixture tests above reuse the REQUIRED_PROVENANCE constants, so they
-// cannot catch a stale constant. Bind the pinned native package, Claude Code
-// version, and executable digest to the artifact pnpm actually installed.
-const [nativeName, nativeVersion] = REQUIRED_PROVENANCE.installed.native;
+// Keep the current workspace SDK/native pin distinct from the immutable test.5
+// receipt above. This catches a stale lockfile or digest while preserving the
+// earlier installed-runner evidence across a core-only test release.
+const [nativeName, nativeVersion] = WORKSPACE_AGENT_RUNTIME.native;
 const nativeRoot = (() => {
 	const sdkLink = join(
 		dirname(fileURLToPath(import.meta.url)),
@@ -216,10 +216,10 @@ test("pins the agent SDK version the workspace installs", () => {
 		readFileSync(join(sdkRoot, "package.json"), "utf8"),
 	);
 	expect([manifest.name, manifest.version]).toEqual(
-		REQUIRED_PROVENANCE.installed.agentSdk,
+		WORKSPACE_AGENT_RUNTIME.agentSdk,
 	);
 	expect(manifest.claudeCodeVersion).toBe(
-		REQUIRED_PROVENANCE.installed.nativeClaudeCodeVersion,
+		WORKSPACE_AGENT_RUNTIME.nativeClaudeCodeVersion,
 	);
 });
 
@@ -234,7 +234,7 @@ test.skipIf(!nativeRoot)(
 			nativeVersion,
 		]);
 		expect(sha256File(join(nativeRoot, "claude"))).toBe(
-			REQUIRED_PROVENANCE.installed.nativeExecutableSha256,
+			WORKSPACE_AGENT_RUNTIME.nativeExecutableSha256,
 		);
 	},
 );
