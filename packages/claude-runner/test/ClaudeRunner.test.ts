@@ -670,7 +670,23 @@ describe("ClaudeRunner", () => {
 			expect(sessionInfo).toBeDefined();
 		});
 
-		it("should handle AbortError gracefully", async () => {
+		it("treats AbortError after an explicit stop() as a stop, not an error", async () => {
+			const errorHandler = vi.fn();
+			runner.on("error", errorHandler);
+
+			// biome-ignore lint/correctness/useYield: This is just mocked for testing
+			mockQuery.mockImplementation(async function* () {
+				runner.stop("user_stop");
+				throw new AbortError("Session aborted");
+			});
+
+			await runner.start("test");
+
+			expect(errorHandler).not.toHaveBeenCalled();
+			expect(runner.isRunning()).toBe(false);
+		});
+
+		it("reports AbortError without stop intent as an error (CYPACK-1676)", async () => {
 			const errorHandler = vi.fn();
 			runner.on("error", errorHandler);
 
@@ -681,7 +697,8 @@ describe("ClaudeRunner", () => {
 
 			await runner.start("test");
 
-			expect(errorHandler).not.toHaveBeenCalled();
+			expect(errorHandler).toHaveBeenCalledTimes(1);
+			expect(errorHandler.mock.calls[0][0].name).toBe("UnexpectedAbortError");
 			expect(runner.isRunning()).toBe(false);
 		});
 

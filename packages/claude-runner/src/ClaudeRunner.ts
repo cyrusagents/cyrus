@@ -21,7 +21,11 @@ import {
 	type SessionCronSummary,
 	type StopHookInput,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentPendingWork, AskUserQuestionInput } from "cyrus-core";
+import type {
+	AgentPendingWork,
+	AgentRunnerStopReason,
+	AskUserQuestionInput,
+} from "cyrus-core";
 import {
 	createLogger,
 	type IAgentRunner,
@@ -31,6 +35,7 @@ import {
 } from "cyrus-core";
 import dotenv from "dotenv";
 import { ClaudeMessageFormatter, type IMessageFormatter } from "./formatter.js";
+import { isRunScopedSessionStore } from "./HttpSessionStore.js";
 import { buildHomeDirectoryDisallowedTools } from "./home-directory-restrictions.js";
 import {
 	checkLinuxSandboxRequirements,
@@ -40,6 +45,10 @@ import {
 	buildBaseSessionEnv,
 	normalizeMcpHttpTransport,
 } from "./session-env.js";
+import {
+	findSessionStoreError,
+	type SessionStoreError,
+} from "./session-store-errors.js";
 import type {
 	ClaudeRunnerConfig,
 	ClaudeRunnerEvents,
@@ -282,6 +291,17 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 	private keepSessionWarm: boolean;
 	private pendingSessionCrons: SessionCronSummary[] = [];
 	private pendingBackgroundTasks: BackgroundTaskSummary[] = [];
+	/**
+	 * Explicit stop intent recorded by stop(). Only this (never the error
+	 * shape) makes a terminal abort a "stop" (CYPACK-1676).
+	 */
+	private stopIntent: { reason: AgentRunnerStopReason; at: number } | null =
+		null;
+	/** First session-store restore failure observed during this run. */
+	private restoreFailure: { error: SessionStoreError; at: number } | null =
+		null;
+	/** Monotonic order of stop vs. restore failure, for race resolution. */
+	private terminalSeq = 0;
 
 	constructor(config: ClaudeRunnerConfig, keepSessionWarm = false) {
 		super();
@@ -495,6 +515,8 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 		// Reset pending-work state from any previous query on this runner
 		this.pendingSessionCrons = [];
 		this.pendingBackgroundTasks = [];
+		this.stopIntent = null;
+		this.restoreFailure = null;
 
 		const isResumed = !!this.config.resumeSessionId;
 		this.logger.event(isResumed ? "session_resumed" : "session_started", {
@@ -767,9 +789,7 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					...(this.config.resumeSessionId && {
 						resume: this.config.resumeSessionId,
 					}),
-					...(this.config.sessionStore && {
-						sessionStore: this.config.sessionStore,
-					}),
+					...this.buildSessionStoreOptions(),
 					...(this.config.autoMemoryDirectory && {
 						settings: {
 							autoMemoryDirectory: this.config.autoMemoryDirectory,
@@ -932,39 +952,7 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				this.sessionInfo.isRunning = false;
 			}
 
-			// Check for user-initiated abort - this is a normal operation, not an error
-			// The SDK throws AbortError when the process is aborted via AbortController
-			// We check by name since the SDK's AbortError class may not match our local definition
-			const isAbortError =
-				error instanceof Error &&
-				(error.name === "AbortError" ||
-					error.message.includes("aborted by user"));
-
-			// Check for SIGTERM (exit code 143 = 128 + 15), which indicates graceful termination
-			// This is expected when the session is stopped during unassignment
-			const isSigterm =
-				error instanceof Error &&
-				error.message.includes("Claude Code process exited with code 143");
-
-			if (isAbortError) {
-				// User-initiated stop - log at info level, not error
-				this.logger.event("session_stopped", {
-					reason: "user_abort",
-					claudeSessionId: this.sessionInfo?.sessionId,
-				});
-			} else if (isSigterm) {
-				this.logger.event("session_stopped", {
-					reason: "sigterm",
-					claudeSessionId: this.sessionInfo?.sessionId,
-				});
-			} else {
-				// Actual error - log and emit
-				this.logger.error("Session error:", error);
-				this.emit(
-					"error",
-					error instanceof Error ? error : new Error(String(error)),
-				);
-			}
+			this.reportTerminalError(error);
 		} finally {
 			// Clean up
 			this.abortController = null;
@@ -1133,11 +1121,139 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 	}
 
 	/**
-	 * Stop the current Claude session
+	 * Decide the single terminal outcome of a failed run (CYPACK-1676).
+	 *
+	 * - A recorded stop intent wins if it came before any restore failure:
+	 *   the session ends as stopped with that reason, and no error is emitted.
+	 * - A session-store failure (typed, or the SDK's own store deadline) is
+	 *   emitted as an error so the caller can report the failed restore.
+	 * - An AbortError WITHOUT stop intent is not a user abort: it is emitted
+	 *   as an error instead of being silently treated as a stop.
+	 * - SIGTERM (exit 143) keeps its existing quiet handling.
 	 */
-	stop(): void {
+	private reportTerminalError(error: unknown): void {
+		const claudeSessionId = this.sessionInfo?.sessionId;
+		const storeError =
+			this.restoreFailure?.error ?? findSessionStoreError(error);
+		const stop = this.stopIntent;
+		const restoreFirst =
+			!!this.restoreFailure && (!stop || this.restoreFailure.at < stop.at);
+
+		if (stop && !restoreFirst) {
+			this.logger.event("session_stopped", {
+				reason: stop.reason,
+				claudeSessionId,
+			});
+			return;
+		}
+
+		if (storeError && storeError.code !== "aborted") {
+			this.logger.event("session_restore_failed", {
+				...storeError.toLogFields(),
+				resumeSessionId: this.config.resumeSessionId,
+				claudeSessionId,
+			});
+			this.emit("error", storeError);
+			return;
+		}
+
+		const isAbortError =
+			error instanceof Error &&
+			(error.name === "AbortError" ||
+				error.message.includes("aborted by user"));
+		const isSigterm =
+			error instanceof Error &&
+			error.message.includes("Claude Code process exited with code 143");
+
+		if (isSigterm) {
+			this.logger.event("session_stopped", {
+				reason: "sigterm",
+				claudeSessionId,
+			});
+			return;
+		}
+
+		if (isAbortError || storeError) {
+			// No stop was requested, so this is not a user abort.
+			const unexpected = new Error(
+				"The Claude session was aborted without a stop request",
+				{ cause: error },
+			);
+			unexpected.name = "UnexpectedAbortError";
+			this.logger.event("session_aborted_without_stop_intent", {
+				errorName: error instanceof Error ? error.name : typeof error,
+				claudeSessionId,
+			});
+			this.emit("error", unexpected);
+			return;
+		}
+
+		this.logger.error("Session error:", error);
+		this.emit(
+			"error",
+			error instanceof Error ? error : new Error(String(error)),
+		);
+	}
+
+	/**
+	 * Session-store query options. A run-scoped store gets this run's abort
+	 * signal (so stop() cancels in-flight restore requests) and reports
+	 * restore telemetry; the SDK's per-call store deadline is raised above the
+	 * store's own overall restore budget so the store's typed error wins.
+	 */
+	private buildSessionStoreOptions(): {
+		sessionStore?: ClaudeRunnerConfig["sessionStore"];
+		loadTimeoutMs?: number;
+	} {
+		const store = this.config.sessionStore;
+		if (!store) return {};
+		if (!isRunScopedSessionStore(store)) return { sessionStore: store };
+		const signal = this.abortController?.signal;
+		return {
+			sessionStore: store.withRunContext({
+				signal,
+				onEvent: (event) => {
+					if (event.type === "restore_completed") {
+						this.logger.event("session_restore_completed", {
+							restoreId: event.restoreId,
+							key: event.key,
+							protocol: event.protocol,
+							entryCount: event.entryCount,
+							totalBytes: event.totalBytes,
+							pages: event.pages,
+							chunks: event.chunks,
+							retries: event.retries,
+							admissionMs: event.admissionMs,
+							manifestMs: event.manifestMs,
+							totalMs: event.totalMs,
+						});
+						return;
+					}
+					if (event.error.code === "aborted" || this.restoreFailure) return;
+					this.restoreFailure = {
+						error: event.error,
+						at: ++this.terminalSeq,
+					};
+				},
+			}),
+			loadTimeoutMs: store.restoreBudgetMs + 15_000,
+		};
+	}
+
+	/**
+	 * Stop the current Claude session.
+	 *
+	 * @param reason Recorded as explicit stop intent. Only `"user_stop"` is a
+	 * person stopping the session; shutdown/replacement/unassignment are
+	 * programmatic. Either way the run ends as "stopped", never as an error.
+	 */
+	stop(reason: AgentRunnerStopReason = "user_stop"): void {
 		if (this.abortController) {
+			if (!this.stopIntent) {
+				this.stopIntent = { reason, at: ++this.terminalSeq };
+			}
 			this.logger.event("session_stop_requested", {
+				reason,
 				claudeSessionId: this.sessionInfo?.sessionId,
 			});
 			this.abortController.abort();
