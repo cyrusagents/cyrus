@@ -96,6 +96,12 @@ export interface HttpSessionStoreOptions {
 	retryBaseDelayMs?: number;
 	/** Largest single entry the worker will reassemble. Defaults to 64 MiB. */
 	maxEntryBytes?: number;
+	/**
+	 * How long a "server has no paged restore" result is trusted before the
+	 * worker probes again, in ms. Defaults to 60_000. Kept short because
+	 * Hosted can be upgraded under a long-running worker (CYPACK-1676).
+	 */
+	legacyProbeTtlMs?: number;
 }
 
 /**
@@ -278,8 +284,14 @@ export class HttpSessionStore implements RunScopedSessionStore {
 	private readonly maxEntryBytes: number;
 	private readonly admission: Admission;
 	private readonly inflightLoads = new Map<string, InflightLoad>();
-	/** Set once the server answers the manifest route with 404. */
-	private legacyServer = false;
+	private readonly legacyProbeTtlMs: number;
+	/**
+	 * Until when to skip the paged probe because the manifest route last
+	 * answered 404. Expires (and is cleared early on a legacy 413), so a
+	 * worker that started against an older Hosted moves to paged restore
+	 * after Hosted is upgraded, without a restart.
+	 */
+	private legacyUntil = 0;
 
 	constructor(opts: HttpSessionStoreOptions) {
 		if (!opts.baseUrl) throw new Error("HttpSessionStore: baseUrl required");
@@ -296,6 +308,7 @@ export class HttpSessionStore implements RunScopedSessionStore {
 		this.maxRestoreAttempts = Math.max(1, opts.maxRestoreAttempts ?? 3);
 		this.retryBaseDelayMs = opts.retryBaseDelayMs ?? 250;
 		this.maxEntryBytes = opts.maxEntryBytes ?? 64 * 1024 * 1024;
+		this.legacyProbeTtlMs = Math.max(0, opts.legacyProbeTtlMs ?? 60_000);
 		this.admission = new Admission(
 			Math.max(1, opts.maxConcurrentRestoreRequests ?? 2),
 		);
@@ -468,7 +481,8 @@ export class HttpSessionStore implements RunScopedSessionStore {
 		const deadlineAt = started + this.restoreBudgetMs;
 		const fingerprint = keyFingerprint(key);
 		const stats = { pages: 0, chunks: 0, retries: 0, admissionMs: 0 };
-		let protocol: "paged" | "legacy" = this.legacyServer ? "legacy" : "paged";
+		let protocol: "paged" | "legacy" =
+			Date.now() < this.legacyUntil ? "legacy" : "paged";
 		const ctx: RequestContext = { signal, deadlineAt, restoreId };
 		const emit = (event: SessionStoreRestoreEvent) => {
 			const { type, ...rest } = event;
@@ -501,14 +515,32 @@ export class HttpSessionStore implements RunScopedSessionStore {
 				manifestMs: number;
 			};
 			if (protocol === "legacy") {
-				result = await this.legacyLoad(key, ctx, stats);
+				try {
+					result = await this.legacyLoad(key, ctx, stats);
+				} catch (err) {
+					// A legacy 413 comes from an upgraded server that refuses
+					// full-history loads; it also serves paged restore. Drop the
+					// cached fallback and re-probe once instead of failing until
+					// the cache expires.
+					if (!(err instanceof SessionStoreError) || err.code !== "too_large") {
+						throw err;
+					}
+					this.legacyUntil = 0;
+					try {
+						result = await this.pagedLoad(key, ctx, stats);
+						protocol = "paged";
+					} catch (probeErr) {
+						if (probeErr instanceof LegacyServer) throw err;
+						throw probeErr;
+					}
+				}
 			} else {
 				try {
 					result = await this.pagedLoad(key, ctx, stats);
 				} catch (err) {
 					if (!(err instanceof LegacyServer)) throw err;
 					protocol = "legacy";
-					this.legacyServer = true;
+					this.legacyUntil = Date.now() + this.legacyProbeTtlMs;
 					this.logger?.warn?.(
 						"[SessionStore] Server does not support paged session restore; using the legacy full-history load. Upgrade Cyrus Hosted to bound restore memory.",
 					);

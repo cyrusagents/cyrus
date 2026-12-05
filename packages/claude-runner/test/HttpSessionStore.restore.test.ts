@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	CYRUS_REQUEST_ID_HEADER,
 	CYRUS_RESTORE_ID_HEADER,
@@ -304,6 +304,92 @@ describe("HttpSessionStore paged restore", () => {
 		expect(
 			server.requests.filter((r) => r.path === "/api/sessions/load"),
 		).toHaveLength(2);
+	});
+
+	test("a running worker moves to paged restore after Hosted is upgraded (TTL re-probe)", async () => {
+		const server = new FakePagedSessionServer();
+		server.pagedSupported = false;
+		const seeded = entries(10);
+		server.seed(key.projectKey, key.sessionId, seeded);
+		let now = 1_000_000;
+		const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+		try {
+			const store = makeStore(server, { legacyProbeTtlMs: 60_000 });
+			const protocols: string[] = [];
+			const view = store.withRunContext({
+				onEvent: (e) => protocols.push(e.protocol),
+			});
+			expect(await view.load(key)).toEqual(seeded);
+			server.pagedSupported = true; // Hosted upgraded under the worker
+			now += 30_000;
+			expect(await view.load(key)).toEqual(seeded); // still within TTL
+			now += 31_000;
+			expect(await view.load(key)).toEqual(seeded); // TTL expired: re-probe
+			expect(protocols).toEqual(["legacy", "legacy", "paged"]);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	test("a legacy 413 from an upgraded server re-probes paged restore immediately", async () => {
+		const server = new FakePagedSessionServer();
+		server.pagedSupported = false;
+		const seeded = entries(10);
+		server.seed(key.projectKey, key.sessionId, seeded);
+		const store = makeStore(server, { legacyProbeTtlMs: 3_600_000 });
+		expect(await store.load(key)).toEqual(seeded);
+		// Hosted upgraded: paged routes exist and the guarded /load refuses.
+		server.pagedSupported = true;
+		server.intercept = (path) =>
+			path === "/api/sessions/load"
+				? new Response(
+						JSON.stringify({
+							success: false,
+							error: "session_restore_too_large",
+						}),
+						{ status: 413 },
+					)
+				: undefined;
+		const events: SessionStoreRestoreEvent[] = [];
+		expect(
+			await store.withRunContext({ onEvent: (e) => events.push(e) }).load(key),
+		).toEqual(seeded);
+		expect(events[0]).toMatchObject({
+			type: "restore_completed",
+			protocol: "paged",
+		});
+		// And it stays on paged afterwards.
+		const before = server.requests.filter(
+			(r) => r.path === "/api/sessions/load",
+		).length;
+		await store.load(key);
+		expect(
+			server.requests.filter((r) => r.path === "/api/sessions/load").length,
+		).toBe(before);
+	});
+
+	test("a legacy 413 is reported unchanged when the server still has no paged restore", async () => {
+		const server = new FakePagedSessionServer();
+		server.pagedSupported = false;
+		server.intercept = (path) =>
+			path === "/api/sessions/load"
+				? new Response(
+						JSON.stringify({
+							success: false,
+							error: "session_restore_too_large",
+						}),
+						{ status: 413 },
+					)
+				: undefined;
+		const store = makeStore(server);
+		await expect(store.load(key)).rejects.toMatchObject({
+			code: "too_large",
+			operation: "load",
+		});
+		await expect(store.load(key)).rejects.toMatchObject({
+			code: "too_large",
+			operation: "load",
+		});
 	});
 
 	test("reports the legacy size guard as a typed too_large error", async () => {
