@@ -4,6 +4,10 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+### Added
+
+- macOS app packaging spike: a Bun-compiled Cyrus runtime with a minimal Swift supervisor, build scripts and a findings report in `spikes/macos-app/`. Adds the opt-in overrides needed by compiled binaries: `CYRUS_BUILD_VERSION`, `CYRUS_RUNTIME_ASSETS_DIR` (edge-worker prompts and bundled skills) and `CYRUS_CLAUDE_CODE_EXECUTABLE` (Claude runner and session warm-up). ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1651](https://github.com/cyrusagents/cyrus/pull/1651))
+
 ## [0.2.86] - 2026-11-25
 
 - Release 0.2.86 (CYPACK-1661); no internal-only changes since 0.2.85.

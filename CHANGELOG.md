@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `cyrus start` now exits with a non-zero code when startup fails (for example, when the Cloudflare tunnel cannot connect), so pm2, systemd and launchd restart it instead of treating the failure as a clean exit. ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1651](https://github.com/cyrusagents/cyrus/pull/1651))
+
 ### Security
 
 - Updated `cross-spawn` to `7.1.2`, fixing a high-severity argument injection advisory on Windows (backslashes before a double quote). ([SEC2-15](https://linear.app/cyrusai/issue/SEC2-15/cyrusagentscyrus-security-patch-for-alert-211), [#1648](https://github.com/cyrusagents/cyrus/pull/1648))
