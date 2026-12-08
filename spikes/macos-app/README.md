@@ -22,7 +22,8 @@ does not support any distribution claims.
 | --- | --- |
 | Compile the CLI with `bun build --compile` and stage the runtime assets | `build-runtime.sh` |
 | Assemble `Cyrus.app`: Swift host, runtime, `cloudflared`, optional bundled `claude`; ad-hoc signed | `build-app.sh` |
-| Swift host (menu-bar UI, child supervisor, `SMAppService` agent mode, headless test mode) | `Sources/main.swift` |
+| Swift host (menu bar, child supervisor, link outcome, `SMAppService` agent mode, headless test mode) | `Sources/main.swift` |
+| Device-linking window, Cyrus mark, motion, offscreen state renderer | `Sources/Interface.swift` |
 | Launch-agent definition registered with `SMAppService.agent` | `com.atcyrus.device.runtime.plist` |
 
 Runtime changes on this branch:
@@ -90,10 +91,52 @@ that nothing mirrored to production.
 | Quit / clean stop | ✅ SIGTERM to the host stopped the runtime in under 1 s, with no runtime or cloudflared left over. **Bug found and fixed:** a respawned child inherited the host's `SIG_IGN` for SIGTERM and needed SIGKILL. The fix was `POSIX_SPAWN_SETSIGDEF`. |
 | launchd entry point (`--runtime-agent`) | ✅ `execve` keeps the same PID, which becomes the runtime with the injected environment. It exits about 2 s after SIGTERM. |
 | `SMAppService.agent` | ❌ **Not demonstrated.** `register()` returned error 125 ("Domain does not support specified action") because there is no `gui/502` domain. The status still read `enabled` (recorded in Background Task Management) but nothing loaded. `launchctl bootstrap user/502` returned EIO. The registration was removed afterwards. |
-| Menu-bar UI, login, logout | ❌ Compiled only. No Aqua session was available to show or screenshot it. |
+| Menu-bar UI, linking window, login, logout | ❌ **Not shown live.** There is no Aqua session for this user, no computer-use tool, and `screencapture` fails with "could not create image from display". Launching the GUI app was blocked by the session's permission policy, because it could appear on another user's console desktop. Only offscreen renders of the real views exist (see below). |
+| Link outcome (supervisor) | ✅ Against the stub: a bad key gives `failed("…401 Unauthorized… Invalid auth key")`, mapped to the UI error, with no restart loop. A good key gives `linked`, and the runtime continues as `start`. **Race found and fixed:** the runtime can write credentials and exit before the 250 ms poll runs, and this was reported as a failure. |
 | Hardened runtime | ✅/⚠️ Signed with `--options runtime` and no entitlements, the runtime **crashes at startup** (Bun panic). With `allow-jit` + `allow-unsigned-executable-memory` (+ `disable-library-validation`) it runs. Notarization was not attempted (no Developer ID). |
 | Gatekeeper | `spctl`: the ad-hoc app is rejected, as expected |
 | Intel | ✅ `--target=bun-darwin-x64` cross-compiles from arm64 and runs under Rosetta. The lockfile has `claude-agent-sdk-darwin-x64`, which is not installed here. |
+
+## Device-linking window (design direction from Connor)
+
+Flow:
+1. Opening the app shows a brief Cyrus-mark reveal.
+2. Then the linking form appears: "Link this Mac", with one line of context
+   saying where the key comes from (Cyrus → Devices) and what it does.
+3. During linking, the field is disabled and the button reads "Linking…" with
+   a spinner.
+4. On success: "This Mac is linked", plus a note that the window can be closed
+   and status lives in the menu bar.
+5. Closing the window leaves Cyrus running. "Quit Cyrus" in the menu stops it.
+   Reopening the app shows "Cyrus is running".
+
+The menu-bar icon is the Cyrus mark (from `cyrus-hosted`
+`packages/design-system/src/assets/cyrus-mark.svg`) drawn as a template image,
+so macOS tints it for light, dark and highlighted menu bars.
+
+Motion, following Emil Kowalski's skills (`animate`, `apple-design`;
+emilkowalski/skills @ f2a50de):
+
+| Decision | Choice and reason |
+| --- | --- |
+| Gate | Occasional (first open or re-link), so a brief brand moment is allowed. It never blocks input: a click or any key skips it. |
+| Splash | Opacity + scale 0.96→1 in, back toward 0.96 out, on `cubic-bezier(0.23, 1, 0.32, 1)`. The form crossfades in (opacity + 6 pt rise) overlapping the logo's exit, so the window is never empty. Total 1.3 s. |
+| Timing, judged visually | Frames were rendered from the same timing function the live view uses. The first cut held the static mark for about 0.7 s, which read as waiting, so the hold end was trimmed from 0.95 s to 0.80 s. **This was judged from sampled frames, not live playback.** |
+| State changes | 200 ms strong ease-out crossfades. Success badge: critically damped spring (response 0.35, no bounce), scale 0.9→1. Button press: scale 0.97 at 100 ms ease-out. |
+| Layout | The error row's height is reserved, so showing an error never shifts the form (this was found in render review). |
+| Reduced motion | `accessibilityDisplayShouldReduceMotion` switches to opacity-only crossfades (no scale or offset) and a shorter 0.75 s timeline. |
+
+**Evidence limits.** Images in the PR come from
+`CyrusDevice --render-states <dir>`. It hosts the real SwiftUI views in an
+offscreen `NSWindow` that is never shown, and draws them with `cacheDisplay`.
+They are **renders of the actual view code, not screenshots of a running
+app**:
+- The window is never key, so system controls draw in their inactive style.
+- The indeterminate spinner is a single frame.
+- The menu-bar image is the template icon tinted by hand onto light and dark
+  strips; the system's tinting was not observed.
+- The menu itself, window chrome, focus ring, live animation playback,
+  keyboard skip, and close-and-keep-running were **not visually verified**.
 
 ## Swift-owned child versus per-user launch agent
 
@@ -174,4 +217,6 @@ CYRUS_DEVICE_HOME=/tmp/cyrus-device-home CYRUS_DEVICE_LOG_DIR=/tmp/cyrus-device-
   spikes/macos-app/build/Cyrus.app/Contents/MacOS/CyrusDevice --headless --link <auth-key>
 # Menu-bar app (needs a GUI session):
 open spikes/macos-app/build/Cyrus.app
+# Offscreen renders of every window state and splash frames (no GUI needed):
+spikes/macos-app/build/Cyrus.app/Contents/MacOS/CyrusDevice --render-states /tmp/cyrus-renders
 ```

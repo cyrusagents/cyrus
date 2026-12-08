@@ -8,7 +8,7 @@ APP="$HERE/build/Cyrus.app"; C="$APP/Contents"
 rm -rf "$APP"; mkdir -p "$C/MacOS" "$C/Resources" "$C/Library/LaunchAgents"
 cp "$HERE/Info.plist" "$C/Info.plist"
 cp "$HERE/com.atcyrus.device.runtime.plist" "$C/Library/LaunchAgents/"
-swiftc -O -target arm64-apple-macos13 -o "$C/MacOS/CyrusDevice" "$HERE/Sources/main.swift"
+swiftc -O -target arm64-apple-macos13 -o "$C/MacOS/CyrusDevice" "$HERE"/Sources/*.swift
 cp -R "$HERE/build/runtime" "$C/Resources/runtime"
 mkdir -p "$C/Resources/runtime/bin"
 # cloudflared: pinned copy of whatever cloudflared is installed (spike only).

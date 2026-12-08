@@ -112,14 +112,69 @@ final class RuntimeSupervisor {
 	var onStateChange: ((State) -> Void)?
 	private(set) var state: State = .stopped { didSet { onStateChange?(state) } }
 
+	/// Outcome of `cyrus auth`. Success is detected when the runtime writes
+	/// fresh pairing credentials to `<home>/.env`; failure when the process exits
+	/// first. The runtime keeps running as `start` after a successful link.
+	enum LinkOutcome { case linked, failed(reason: String) }
+	private var pendingLink: ((LinkOutcome) -> Void)?
+	private var linkPoll: Timer?
+	private var linkLogOffset: UInt64 = 0
+	private var linkStartedAt = Date.distantPast
+
+	/// Credentials were written by this link attempt (not left over from before).
+	private var linkCredentialsWritten: Bool {
+		let attrs = try? FileManager.default.attributesOfItem(atPath: Self.envURL.path)
+		let modified = attrs?[.modificationDate] as? Date ?? .distantPast
+		return modified >= linkStartedAt.addingTimeInterval(-1) && Self.isLinked
+	}
+
 	init(layout: RuntimeLayout) { self.layout = layout }
+
+	static var envURL: URL { URL(fileURLWithPath: RuntimeLayout.cyrusHome).appendingPathComponent(".env") }
+
+	/// Whether this Mac already holds pairing credentials.
+	static var isLinked: Bool {
+		(try? String(contentsOf: envURL, encoding: .utf8))?.contains("CYRUS_API_KEY=") ?? false
+	}
 
 	/// `cyrus auth <key>` links and then keeps running as `start` in-process,
 	/// so later restarts must use plain `start`.
-	func link(authKey: String) {
+	/// Spike limitation: the key is visible in the child's argv to same-user `ps`.
+	func link(authKey: String, completion: @escaping (LinkOutcome) -> Void) {
 		stop()
 		command = ["auth", authKey]
+		linkLogOffset = (try? FileManager.default.attributesOfItem(atPath: RuntimeLayout.logURL.path)[.size] as? UInt64) ?? 0
+		let startedAt = Date()
+		linkStartedAt = startedAt
+		pendingLink = completion
 		start()
+		linkPoll = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+			guard let self, self.pendingLink != nil else { return }
+			if self.linkCredentialsWritten {
+				self.finishLink(.linked)
+			} else if Date().timeIntervalSince(startedAt) > 45 {
+				self.stop()
+				self.finishLink(.failed(reason: "Linking timed out."))
+			}
+		}
+	}
+
+	private func finishLink(_ outcome: LinkOutcome) {
+		linkPoll?.invalidate(); linkPoll = nil
+		let done = pendingLink; pendingLink = nil
+		log("link outcome: \(outcome)")
+		done?(outcome)
+	}
+
+	/// The runtime prints the server's reason on the line after "Authentication failed".
+	private func linkFailureReason() -> String {
+		guard let h = try? FileHandle(forReadingFrom: RuntimeLayout.logURL) else { return "" }
+		defer { try? h.close() }
+		try? h.seek(toOffset: linkLogOffset)
+		let text = String(decoding: h.readDataToEndOfFile(), as: UTF8.self)
+		let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+		guard let i = lines.firstIndex(where: { $0.contains("Authentication failed") }) else { return "" }
+		return lines.dropFirst(i + 1).first { !$0.isEmpty && !$0.hasPrefix("Please") } ?? ""
 	}
 
 	func start() {
@@ -186,6 +241,18 @@ final class RuntimeSupervisor {
 		kill(-exitedPid, SIGTERM)
 		log("runtime pid=\(exitedPid) exited status=\(status)")
 
+		if pendingLink != nil, linkCredentialsWritten {
+			// Linked, then the runtime exited before the poll noticed (for
+			// example the tunnel failed). Report the link; the normal restart
+			// policy below handles the runtime.
+			finishLink(.linked)
+		} else if pendingLink != nil {
+			// A failed link must not fall into the crash-restart loop.
+			wantRunning = false
+			state = .stopped
+			finishLink(.failed(reason: linkFailureReason()))
+			return
+		}
 		guard wantRunning else { state = .stopped; return }
 		if Date().timeIntervalSince(startedAt) > 60 { attempts = 0 }
 		attempts += 1
@@ -257,77 +324,88 @@ enum LaunchAgent {
 	}
 }
 
-// MARK: - Menu bar UI
+// MARK: - Menu bar
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
 	let supervisor = RuntimeSupervisor(layout: .current())
 	var statusItem: NSStatusItem!
-	let statusLine = NSMenuItem(title: "Cyrus: stopped", action: nil, keyEquivalent: "")
+	let statusLine = NSMenuItem(title: "Cyrus is stopped", action: nil, keyEquivalent: "")
 	let agentLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+	lazy var linkModel = LinkModel(
+		phase: RuntimeSupervisor.isLinked ? .linked(justNow: false) : .form,
+		showSplash: true,
+		reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+	lazy var linkWindow = LinkWindowController(model: linkModel)
 
 	func applicationDidFinishLaunching(_ notification: Notification) {
-		statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-		statusItem.button?.title = "Cyrus"
+		statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+		statusItem.button?.image = cyrusMenuBarImage()
+		statusItem.button?.toolTip = "Cyrus"
 		let menu = NSMenu()
+		statusLine.isEnabled = false
 		menu.addItem(statusLine)
+		menu.addItem(.separator())
+		menu.addItem(withTitle: "Open Cyrus…", action: #selector(openWindow), keyEquivalent: "o")
+		menu.addItem(withTitle: "Link to a Team…", action: #selector(relink), keyEquivalent: "")
+		menu.addItem(withTitle: "Restart Cyrus", action: #selector(restartRuntime), keyEquivalent: "r")
+		menu.addItem(withTitle: "Open Runtime Log", action: #selector(openLog), keyEquivalent: "")
+		menu.addItem(.separator())
+		agentLine.isEnabled = false
 		menu.addItem(agentLine)
-		menu.addItem(.separator())
-		menu.addItem(withTitle: "Link device…", action: #selector(linkDevice), keyEquivalent: "l")
-		menu.addItem(withTitle: "Start", action: #selector(startRuntime), keyEquivalent: "")
-		menu.addItem(withTitle: "Restart", action: #selector(restartRuntime), keyEquivalent: "r")
-		menu.addItem(withTitle: "Stop", action: #selector(stopRuntime), keyEquivalent: "")
-		menu.addItem(.separator())
-		menu.addItem(withTitle: "Run in background at login (launch agent)", action: #selector(toggleAgent), keyEquivalent: "")
-		menu.addItem(withTitle: "Open runtime log", action: #selector(openLog), keyEquivalent: "")
+		menu.addItem(withTitle: "Run in Background at Login", action: #selector(toggleAgent), keyEquivalent: "")
 		menu.addItem(.separator())
 		menu.addItem(withTitle: "Quit Cyrus", action: #selector(quit), keyEquivalent: "q")
 		statusItem.menu = menu
 
 		supervisor.onStateChange = { [weak self] state in self?.render(state) }
+		linkModel.onLink = { [weak self] key in
+			self?.supervisor.link(authKey: key) { outcome in self?.linkModel.linkFinished(outcome) }
+		}
 		refreshAgentLine()
 
-		let args = CommandLine.arguments
-		if let i = args.firstIndex(of: "--link"), i + 1 < args.count {
-			supervisor.link(authKey: args[i + 1])
-		} else if LaunchAgent.service.status == .enabled {
+		if LaunchAgent.service.status == .enabled {
 			// launchd owns the runtime; don't start a second copy.
-			statusLine.title = "Cyrus: running under launch agent"
-		} else if FileManager.default.fileExists(atPath: RuntimeLayout.cyrusHome + "/.env") {
+			statusLine.title = "Cyrus is running (launch agent)"
+		} else if RuntimeSupervisor.isLinked {
 			supervisor.start()
 		} else {
-			statusLine.title = "Cyrus: not linked"
+			statusLine.title = "Not linked"
 		}
+		linkWindow.show(splash: true)
 	}
+
+	/// Clicking the app in Finder/Dock again reopens the window.
+	func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+		if !flag { linkWindow.show(splash: false) }
+		return true
+	}
+
+	/// Closing the window leaves Cyrus running; only Quit stops it.
+	func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
 	func render(_ state: RuntimeSupervisor.State) {
 		switch state {
-		case .stopped: statusLine.title = "Cyrus: stopped"
-		case .starting: statusLine.title = "Cyrus: starting…"
-		case .running(let pid): statusLine.title = "Cyrus: running (pid \(pid))"
-		case .backingOff(let n): statusLine.title = "Cyrus: restarting (attempt \(n))"
-		case .failed(let why): statusLine.title = "Cyrus: failed — \(why)"
+		case .stopped: statusLine.title = RuntimeSupervisor.isLinked ? "Cyrus is stopped" : "Not linked"
+		case .starting: statusLine.title = "Cyrus is starting…"
+		case .running: statusLine.title = "Cyrus is running"
+		case .backingOff(let n): statusLine.title = "Cyrus is restarting (attempt \(n))"
+		case .failed: statusLine.title = "Cyrus stopped after repeated errors"
 		}
-		statusItem.button?.title = { if case .running = state { return "Cyrus ●" }; return "Cyrus ○" }()
+		statusItem.button?.appearsDisabled = { if case .running = state { return false }; return true }()
 	}
 
 	func refreshAgentLine() {
 		agentLine.title = "Launch agent: \(LaunchAgent.describe(LaunchAgent.service.status))"
 	}
 
-	@objc func linkDevice() {
-		let alert = NSAlert()
-		alert.messageText = "Link this Mac to Cyrus"
-		alert.informativeText = "Paste the auth key from Cyrus → Devices."
-		let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-		alert.accessoryView = field
-		alert.addButton(withTitle: "Link"); alert.addButton(withTitle: "Cancel")
-		NSApp.activate(ignoringOtherApps: true)
-		if alert.runModal() == .alertFirstButtonReturn, !field.stringValue.isEmpty {
-			supervisor.link(authKey: field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines))
-		}
+	@objc func openWindow() { linkWindow.show(splash: false) }
+	@objc func relink() {
+		linkModel.phase = .form
+		linkModel.error = nil
+		linkModel.authKey = ""
+		linkWindow.show(splash: false)
 	}
-	@objc func startRuntime() { supervisor.start() }
-	@objc func stopRuntime() { supervisor.stop() }
 	@objc func restartRuntime() { supervisor.stop(); supervisor.start() }
 	@objc func openLog() { NSWorkspace.shared.open(RuntimeLayout.logURL) }
 	@objc func toggleAgent() {
@@ -356,6 +434,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 let args = CommandLine.arguments
 if args.contains("--runtime-agent") {
 	LaunchAgent.execRuntime()
+} else if let i = args.firstIndex(of: "--render-states"), i + 1 < args.count {
+	_ = NSApplication.shared
+	MainActor.assumeIsolated { StateRenderer.run(outDir: args[i + 1]) }
 } else if args.contains("--agent-status") {
 	print(LaunchAgent.describe(LaunchAgent.service.status))
 } else if args.contains("--agent-register") {
@@ -369,7 +450,7 @@ if args.contains("--runtime-agent") {
 	let supervisor = RuntimeSupervisor(layout: .current())
 	supervisor.onStateChange = { log("state: \($0)") }
 	if let i = args.firstIndex(of: "--link"), i + 1 < args.count {
-		supervisor.link(authKey: args[i + 1])
+		supervisor.link(authKey: args[i + 1]) { outcome in log("headless link outcome: \(outcome)") }
 	} else {
 		supervisor.start()
 	}
@@ -383,9 +464,11 @@ if args.contains("--runtime-agent") {
 	}
 	dispatchMain()
 } else {
-	let app = NSApplication.shared
-	let delegate = AppDelegate()
-	app.delegate = delegate
-	app.setActivationPolicy(.accessory)
-	app.run()
+	MainActor.assumeIsolated {
+		let app = NSApplication.shared
+		let delegate = AppDelegate()
+		app.delegate = delegate
+		app.setActivationPolicy(.accessory)
+		app.run()
+	}
 }
