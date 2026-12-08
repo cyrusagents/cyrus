@@ -316,9 +316,11 @@ export class Application {
 	}
 
 	/**
-	 * Handle graceful shutdown
+	 * Handle graceful shutdown.
+	 * @param exitCode Process exit code. Pass non-zero for failed starts so
+	 *   supervisors (launchd KeepAlive, systemd, pm2) see the failure.
 	 */
-	async shutdown(): Promise<void> {
+	async shutdown(exitCode = 0): Promise<void> {
 		// Close .env file watcher
 		if (this.envWatcher) {
 			this.envWatcher.close();
@@ -334,7 +336,7 @@ export class Application {
 		// Flush any buffered Sentry events before exiting
 		await this.errorReporter.flush(2000).catch(() => false);
 
-		process.exit(0);
+		process.exit(exitCode);
 	}
 
 	/**

@@ -21,9 +21,19 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 // Read package.json to get the actual version
-// When compiled, this is in dist/src/, so we need to go up two levels
-const packageJsonPath = resolve(__dirname, "..", "..", "package.json");
-const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8"));
+// When compiled, this is in dist/src/, so we need to go up two levels.
+// A `bun build --compile` single binary has no package.json on disk; its
+// build injects the version with
+// `--define process.env.CYRUS_BUILD_VERSION='"x.y.z"'` instead.
+function readPackageVersion(): { version: string } {
+	const buildVersion = process.env.CYRUS_BUILD_VERSION;
+	if (buildVersion) {
+		return { version: buildVersion };
+	}
+	const packageJsonPath = resolve(__dirname, "..", "..", "package.json");
+	return JSON.parse(readFileSync(packageJsonPath, "utf-8"));
+}
+const packageJson = readPackageVersion();
 
 // Pre-load env vars from the resolved .env file before initialising Sentry, so
 // that CYRUS_SENTRY_DISABLED / CYRUS_SENTRY_DSN take effect on the first run.

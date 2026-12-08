@@ -7603,6 +7603,11 @@ ${input.userComment}
 							settingSources: ["user", "project", "local"],
 							permissionMode: "default",
 							strictMcpConfig: this.config.strictMcpConfig ?? true,
+							// Same override ClaudeRunner honours, for packaged (compiled) hosts.
+							...(process.env.CYRUS_CLAUDE_CODE_EXECUTABLE?.trim() && {
+								pathToClaudeCodeExecutable:
+									process.env.CYRUS_CLAUDE_CODE_EXECUTABLE.trim(),
+							}),
 							// CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is intentionally not set here;
 							// see CYPACK-1108 and ClaudeRunner.start() for context.
 							env: buildBaseSessionEnv(),

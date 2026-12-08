@@ -61,8 +61,7 @@ export class StartCommand extends BaseCommand {
 				this.logger.info("   - Your network connection is having issues");
 			}
 
-			await this.app.shutdown();
-			process.exit(1);
+			await this.app.shutdown(1);
 		}
 	}
 }
