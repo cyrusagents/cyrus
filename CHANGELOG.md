@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Updated `cross-spawn` to `7.1.2`, fixing a high-severity argument injection advisory on Windows (backslashes before a double quote). ([SEC2-15](https://linear.app/cyrusai/issue/SEC2-15/cyrusagentscyrus-security-patch-for-alert-211))
+
 ## [0.2.86] - 2026-11-25
 
 ### Added
