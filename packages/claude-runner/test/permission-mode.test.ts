@@ -335,7 +335,7 @@ describe("SDK 0.3.293+ result envelopes", () => {
 		expect(onComplete).not.toHaveBeenCalled();
 		const options = vi.mocked(query).mock.calls[0]?.[0].options;
 		expect(options?.env).not.toHaveProperty(
-			"CLAUDE_CODE_AUTO_MODE_UNCHECKED_POLICY",
+			"CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR",
 		);
 	});
 
