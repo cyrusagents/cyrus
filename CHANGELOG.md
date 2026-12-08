@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Security
 
 - Updated `cross-spawn` to `7.1.2`, fixing a high-severity argument injection advisory on Windows (backslashes before a double quote). ([SEC2-15](https://linear.app/cyrusai/issue/SEC2-15/cyrusagentscyrus-security-patch-for-alert-211), [#1648](https://github.com/cyrusagents/cyrus/pull/1648))
-- Stopped installing vulnerable `ws` releases (below `8.23.0`) affected by a high-severity memory-exhaustion DoS via unbounded automatic pong responses. Cyrus does not use `ws` directly; it was only an optional peer of the OpenAI SDK. ([SEC2-16](https://linear.app/cyrusai/issue/SEC2-16/cyrusagentscyrus-security-patch-for-alert-212), PR_LINK)
+- Stopped installing vulnerable `ws` releases (below `8.23.0`) affected by a high-severity memory-exhaustion DoS via unbounded automatic pong responses. Cyrus does not use `ws` directly; it was only an optional peer of the OpenAI SDK. ([SEC2-16](https://linear.app/cyrusai/issue/SEC2-16/cyrusagentscyrus-security-patch-for-alert-212), [#1650](https://github.com/cyrusagents/cyrus/pull/1650))
 
 ## [0.2.86] - 2026-11-25
 
