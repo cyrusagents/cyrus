@@ -115,7 +115,7 @@ let exitPortInUse: Int32 = 73
 
 /// Who is listening on a TCP port, for an actionable message ("Port 3456 is
 /// used by node (pid 123)").
-func portOwner(_ port: String) -> String? {
+func portOwner(_ port: String) -> (name: String, pid: pid_t)? {
 	let p = Process()
 	p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
 	p.arguments = ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fpc"]
@@ -123,9 +123,9 @@ func portOwner(_ port: String) -> String? {
 	guard (try? p.run()) != nil else { return nil }
 	p.waitUntilExit()
 	let lines = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n")
-	guard let pid = lines.first(where: { $0.hasPrefix("p") })?.dropFirst(),
+	guard let pidText = lines.first(where: { $0.hasPrefix("p") })?.dropFirst(), let pid = pid_t(pidText),
 		let cmd = lines.first(where: { $0.hasPrefix("c") })?.dropFirst() else { return nil }
-	return "\(cmd) (pid \(pid))"
+	return (String(cmd), pid)
 }
 
 // MARK: - Duplicate runtime / connector guard
@@ -175,7 +175,9 @@ enum DuplicateGuard {
 		let compiled = (first as NSString).lastPathComponent == "cyrus"
 		let npm = argv.contains { $0.hasSuffix("cyrus-ai/dist/src/app.js") || $0.hasSuffix("/bin/cyrus") }
 		guard compiled || npm else { return nil }
-		let commands = argv.filter { !$0.hasPrefix("-") }
+		// pm2/process.title rewrites collapse argv into one joined string plus
+		// empty strings (observed on a production CLI), so ignore empties.
+		let commands = argv.filter { !$0.isEmpty && !$0.hasPrefix("-") }
 		if argv.contains(where: { $0.hasPrefix("__") }) { return nil }
 		let runs = commands.contains("start") || commands.contains("auth")
 			|| (npm && commands.count <= 2) // `cyrus` with no command = start
@@ -412,9 +414,19 @@ final class RuntimeSupervisor {
 			let port = error.range(of: #"Port (\d+)"#, options: .regularExpression)
 				.map { String(error[$0].dropFirst(5)) }
 			let owner = port.flatMap(portOwner)
-			state = .blocked(port.map { p in
-				"Port \(p) is in use\(owner.map { " by \($0)" } ?? ""). Quit it, then choose Retry."
-			} ?? "The Cyrus port is in use by another app. Quit it, then choose Retry.")
+			// Hosted routes every device's tunnel to localhost:3456, so another
+			// Cyrus (e.g. a production CLI, or this app on another environment)
+			// on that port means only one of them can run on this Mac.
+			let otherCyrus = owner.flatMap { o in
+				DuplicateGuard.arguments(of: o.pid).flatMap(DuplicateGuard.runtimeHome(argv:)).map { home in (o, home) }
+			}
+			if let p = port, let (o, home) = otherCyrus {
+				state = .blocked("Port \(p) is used by another Cyrus (pid \(o.pid), home \((home as NSString).abbreviatingWithTildeInPath)). Cyrus Hosted connects every device on port \(p), so only one Cyrus can run on this Mac at a time. Stop the other one, then choose Retry.")
+			} else {
+				state = .blocked(port.map { p in
+					"Port \(p) is in use\(owner.map { " by \($0.name) (pid \($0.pid))" } ?? ""). Quit it, then choose Retry."
+				} ?? "The Cyrus port is in use by another app. Quit it, then choose Retry.")
+			}
 			return
 		}
 		let reason = Self.lastError(since: logOffset) ?? "Exited with code \(code)."

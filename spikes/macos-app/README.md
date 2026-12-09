@@ -325,7 +325,68 @@ How the selection behaves:
 - **Not isolated:** the user's Claude Code login, which is their own account,
   not Cyrus device identity.
 
-## Manual checks still needed (GUI session, spare macOS account)
+## Testing on an account that already runs production (Connor's decision)
+
+The independent reviewer will test a production-style build against
+**staging** on Connor's Mac Studio account, without a disposable account.
+
+**What keeps production safe:**
+- The app never reads or writes `~/.cyrus`. The npm CLI's production pairing
+  lives there, and the app uses `~/Library/Application Support/Cyrus`, one
+  home per environment.
+- Staging has its own pairing, API key, tunnel token, GitHub tokens, lock and
+  log, and must be linked separately.
+- The duplicate guard detects a running production CLI, including one managed
+  by pm2. **Fixed here:** pm2's process-title rewrite collapses argv into one
+  string plus empty arguments, which the guard previously missed. It now
+  reports e.g. `other: pid=… Cyrus from Terminal (npm) home=~/.cyrus`. The
+  guard blocks only on the same home or the same tunnel token.
+- Port conflicts fail closed before any tunnel. The app names the holder, and
+  says so specifically when it is another Cyrus.
+
+**Port constraint (from Hosted's code, not assumed):** Hosted points every
+device tunnel at `http://localhost:3456` (`lib/devices/tunnel.ts`,
+`lib/cloudflare/tunnel-service.ts`) and pairing returns `serverPort: 3456`
+(`lib/devices/pairing.ts`). If the account's production Cyrus listens on
+3456, a staging runtime **will refuse to start**: "Port 3456 is used by
+another Cyrus … only one Cyrus can run on this Mac at a time". That refusal
+is deliberate; staging traffic would otherwise reach production. Options:
+1. Stop the local production runtime for the duration of the test. This takes
+   production offline, so it is Connor's call.
+2. Test on another Mac or account.
+3. Have Hosted assign per-device ports. The pairing response and the
+   `self-host-port-v1` capability already carry `serverPort`. Recommended
+   regardless, so several environments can coexist on one Mac.
+
+`gui-qa.sh staging-precheck` reports the 3456 holder before linking. On this
+agent's account the production CLI uses port 4444, so 3456 is free here.
+
+**Signing (actual):** this machine has **0 valid code-signing identities**
+(`security find-identity -v -p codesigning`).
+- Builds are **ad-hoc signed only: not Developer ID, not notarized**.
+- Gatekeeper rejects them (`spctl`). A locally built copy runs without
+  quarantine; a downloaded one needs right-click › Open.
+- Launch at Login (`SMAppService.mainApp`) registered with this ad-hoc build
+  in readback, but behavior under a Developer ID signature is untested.
+- Developer ID signing, the hardened runtime with JIT entitlements, and
+  notarization all remain to do.
+
+**`gui-qa.sh --existing-account`:**
+- Installs a separately identified copy (`~/Applications/Cyrus QA.app`).
+- Refuses if the app on that account is paired with and selected for
+  production.
+- Checksums `~/.cyrus` before and after.
+- Runs the login-cycle fixture offline on port 3651.
+- On cleanup, restores the previous environment selection and Launch at
+  Login state, and deletes only what it created.
+
+**Still open after that test:**
+- Anything about Developer ID or notarization.
+- The normal identity's first run, if the reviewer uses the QA identity.
+- Detection of a genuinely blocked menu-bar item; the forced QA fallback
+  covers only the UI.
+- Staging tunnel delivery, if port 3456 is held by production.
+
 
 **Status at `beec6d98`:** independent QA passed the real app's linking states,
 port-blocked/Retry, Quit cleanup, environment isolation/switch/relaunch,
