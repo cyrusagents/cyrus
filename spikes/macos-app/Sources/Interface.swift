@@ -68,7 +68,7 @@ struct LinkIdentity: Equatable {
 			status: status,
 			kind: kind == "personal" || kind == "shared" ? kind : nil,
 			ownerEmail: kind == "personal" ? text("ownerEmail") : nil,
-			workspaceName: text("workspaceName"))
+			workspaceName: text("teamName"))
 	}
 }
 

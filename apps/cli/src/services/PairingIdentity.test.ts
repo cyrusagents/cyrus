@@ -3,36 +3,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+	type PairingRecord,
 	pairingRecordFromConfig,
-	parseIdentity,
 	readPairingRecord,
 	refreshIdentity,
 	type StoredIdentity,
 	writePairingRecord,
 } from "./PairingIdentity.js";
 
-// Shared with cyrus-hosted (CYHOST-1574); keep byte-identical there.
+// Byte-identical copy of cyrus-hosted docs/fixtures/paired-device-identity.json
+// (#1594 @ 7e9ad56a). spikes/macos-app/tests/contract-check.sh verifies the bytes.
 const fixture = JSON.parse(
 	readFileSync(
 		join(
 			__dirname,
-			"../../../../spikes/macos-app/tests/fixtures/paired-device-identity.v1.json",
+			"../../../../spikes/macos-app/tests/fixtures/paired-device-identity.json",
 		),
 		"utf8",
 	),
 );
-const TEAM = "00000000-0000-4000-8000-0000000000aa";
-const cases = fixture.cases as Record<
-	string,
-	{ identity: unknown; display: { type: string | null; value: string | null } }
->;
+const TEAM = fixture.configPersonal.config.teamId as string;
 
-/** What the app shows for a stored identity (mirrors the Swift view). */
+/** What the app shows (mirrors the Swift view). */
 function display(identity: StoredIdentity | null) {
-	if (!identity) return { type: null, value: null };
+	if (!identity) return null;
 	return identity.kind === "personal"
-		? { type: "Personal device", value: identity.ownerEmail }
-		: { type: "Team runner", value: identity.workspaceName };
+		? { type: "Personal device", label: "Account", value: identity.ownerEmail }
+		: { type: "Team runner", label: "Team", value: identity.teamName };
 }
 
 const homes: string[] = [];
@@ -46,76 +43,113 @@ function home(env?: string): string {
 	return dir;
 }
 
-describe("PairedDeviceIdentity v1 (shared fixture)", () => {
-	it.each(Object.keys(cases))("%s displays as the fixture expects", (name) => {
-		const { identity, display: expected } = cases[name]!;
-		const parsed = parseIdentity(identity, TEAM);
-		expect(display(parsed)).toEqual({
-			type: expected.type,
-			value: expected.value,
-		});
-	});
-
-	it("never substitutes the display name when the email is missing", () => {
-		const parsed = parseIdentity(cases.personalWithoutEmail!.identity, TEAM);
-		expect(parsed).toMatchObject({
-			kind: "personal",
-			ownerEmail: null,
-			ownerDisplayName: "Fixture Owner",
-		});
-	});
-
-	it("rejects an identity for a different workspace than the pairing", () => {
-		expect(
-			parseIdentity(cases.personal!.identity, "some-other-team"),
-		).toBeNull();
-	});
-
-	it("records unknown when Hosted omits identity at pairing", () => {
+describe("pairing response (Hosted fixture, exact bodies)", () => {
+	it.each([
+		[
+			"configPersonal",
+			{ type: "Personal device", label: "Account", value: "owner@example.com" },
+		],
+		[
+			"configShared",
+			{ type: "Team runner", label: "Team", value: "Fixture Team" },
+		],
+		[
+			"configLegacyTeamKey",
+			{ type: "Team runner", label: "Team", value: "Fixture Team" },
+		],
+		["configWithoutIdentity", null],
+	])("%s", (name, expected) => {
 		const record = pairingRecordFromConfig(
-			{ teamId: TEAM },
+			fixture[name].config,
 			"https://staging.app.atcyrus.com",
+		);
+		expect(display(record.identity)).toEqual(expected);
+		expect(record.status).toBe(expected ? "current" : "unknown");
+		expect(JSON.stringify(record)).not.toContain("fixture-api-key");
+		expect(JSON.stringify(record)).not.toContain("fixture-tunnel-token");
+	});
+
+	it("never keeps owner fields for a team runner", () => {
+		const record = pairingRecordFromConfig(
+			{
+				...fixture.configShared.config,
+				device: {
+					...fixture.configShared.config.device,
+					ownerEmail: "x@example.com",
+					ownerName: "X",
+				},
+			},
+			"x",
+		);
+		expect(record.identity).toMatchObject({
+			kind: "shared",
+			ownerEmail: null,
+			ownerName: null,
+		});
+	});
+
+	it("rejects an identity for a different team than the pairing", () => {
+		const record = pairingRecordFromConfig(
+			{ ...fixture.configPersonal.config, teamId: "another-team" },
+			"x",
 		);
 		expect(record).toMatchObject({ status: "unknown", identity: null });
 	});
+
+	it("does not substitute the name when a personal email is missing", () => {
+		const config = structuredClone(fixture.configPersonal.config);
+		config.device.ownerEmail = null;
+		const identity = pairingRecordFromConfig(config, "x").identity;
+		expect(display(identity)).toEqual({
+			type: "Personal device",
+			label: "Account",
+			value: null,
+		});
+	});
 });
 
-describe("refreshIdentity", () => {
-	const env = `CYRUS_API_KEY=synthetic-key\nCYRUS_TEAM_ID=${TEAM}\nCYRUS_APP_URL=http://127.0.0.1:1\n`;
+describe("refresh (Hosted fixture, exact bodies)", () => {
+	const env = `CYRUS_API_KEY=fixture-api-key\nCYRUS_TEAM_ID=${TEAM}\nCYRUS_APP_URL=http://127.0.0.1:1\n`;
 	const json = (status: number, body: unknown) =>
 		new Response(JSON.stringify(body), {
 			status,
 			headers: { "content-type": "application/json" },
 		});
+	const seed = (dir: string): PairingRecord => {
+		const record = pairingRecordFromConfig(fixture.configPersonal.config, "x");
+		writePairingRecord(dir, record);
+		return record;
+	};
 
-	it("stores the current identity and sends the device's own credentials", async () => {
+	it("currentPersonal (200) -> current, sent with the device's own credentials", async () => {
 		const dir = home(env);
-		let seen: Headers | undefined;
-		const outcome = await refreshIdentity(dir, (async (_url, init) => {
-			seen = new Headers(init?.headers);
-			return json(200, { success: true, identity: cases.teamRunner!.identity });
+		let headers: Headers | undefined;
+		const outcome = await refreshIdentity(dir, (async (_u, init) => {
+			headers = new Headers(init?.headers);
+			return json(200, fixture.currentPersonal);
 		}) as typeof fetch);
 		expect(outcome).toBe("current");
-		expect(seen?.get("authorization")).toBe("Bearer synthetic-key");
-		expect(seen?.get("x-cyrus-team-id")).toBe(TEAM);
+		expect(headers?.get("authorization")).toBe("Bearer fixture-api-key");
+		expect(headers?.get("x-cyrus-team-id")).toBe(TEAM);
 		const record = readPairingRecord(dir);
-		expect(record).toMatchObject({ status: "current", source: "refresh" });
-		expect(record?.identity?.workspaceName).toBe("Fixture Workspace");
-		expect(JSON.stringify(record)).not.toContain("synthetic-key");
+		expect(record).toMatchObject({
+			status: "current",
+			source: "refresh",
+			identity: {
+				ownerEmail: "owner@example.com",
+				retrievedAt: fixture.currentPersonal.retrievedAt,
+			},
+		});
+		expect(JSON.stringify(record)).not.toContain("fixture-api-key");
 	});
 
-	it("discards the identity when Hosted revokes the pairing (401)", async () => {
+	it("currentRejected (401) -> revoked, identity discarded", async () => {
 		const dir = home(env);
-		writePairingRecord(
-			dir,
-			pairingRecordFromConfig(
-				{ teamId: TEAM, identity: cases.personal!.identity },
-				"x",
-			),
-		);
-		const outcome = await refreshIdentity(dir, (async () =>
-			json(401, { success: false })) as typeof fetch);
-		expect(outcome).toBe("revoked");
+		seed(dir);
+		expect(
+			await refreshIdentity(dir, (async () =>
+				json(401, fixture.currentRejected)) as typeof fetch),
+		).toBe("revoked");
 		expect(readPairingRecord(dir)).toMatchObject({
 			status: "revoked",
 			identity: null,
@@ -125,7 +159,7 @@ describe("refreshIdentity", () => {
 	it.each([
 		["503", () => json(503, { success: false, error: "Identity unavailable" })],
 		[
-			"200 text/html (UI route, endpoint not deployed)",
+			"200 text/html (route not deployed)",
 			() =>
 				new Response("<!DOCTYPE html><html></html>", {
 					status: 200,
@@ -133,14 +167,11 @@ describe("refreshIdentity", () => {
 				}),
 		],
 		[
-			"cross-workspace identity",
+			"cross-team body",
 			() =>
 				json(200, {
-					success: true,
-					identity: {
-						...(cases.personal!.identity as object),
-						workspace: { id: "other", name: "Other" },
-					},
+					...fixture.currentPersonal,
+					team: { id: "other", name: "Other" },
 				}),
 		],
 		[
@@ -149,25 +180,19 @@ describe("refreshIdentity", () => {
 				throw new Error("offline");
 			},
 		],
-	])("keeps the last identity but marks it stale on %s", async (_name, reply) => {
+	])("%s -> stale, last identity kept", async (_n, reply) => {
 		const dir = home(env);
-		writePairingRecord(
-			dir,
-			pairingRecordFromConfig(
-				{ teamId: TEAM, identity: cases.personal!.identity },
-				"x",
-			),
-		);
-		const outcome = await refreshIdentity(dir, (async () =>
-			reply()) as typeof fetch);
-		expect(outcome).toBe("stale");
+		seed(dir);
+		expect(
+			await refreshIdentity(dir, (async () => reply()) as typeof fetch),
+		).toBe("stale");
 		expect(readPairingRecord(dir)).toMatchObject({
 			status: "stale",
 			identity: { ownerEmail: "owner@example.com" },
 		});
 	});
 
-	it("reports unlinked without credentials", async () => {
+	it("unlinked without credentials", async () => {
 		expect(await refreshIdentity(home())).toBe("unlinked");
 	});
 });

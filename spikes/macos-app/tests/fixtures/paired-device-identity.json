@@ -1,0 +1,82 @@
+{
+  "$comment": "CYHOST-1574 / CYPACK-1682 shared fixture. Synthetic values only. Hosted tests assert /api/config and /api/devices/identity produce these exact bodies; the CLI/Mac app tests parse the same bodies. apiKey/cloudflareToken are placeholders, never real credentials.",
+  "configPersonal": {
+    "success": true,
+    "config": {
+      "teamId": "00000000-0000-4000-8000-00000000a001",
+      "deviceId": "00000000-0000-4000-8000-00000000d001",
+      "apiKey": "fixture-api-key",
+      "cloudflareToken": "fixture-tunnel-token",
+      "serverPort": 3456,
+      "device": {
+        "id": "00000000-0000-4000-8000-00000000d001",
+        "kind": "personal",
+        "name": "Fixture Mac",
+        "ownerName": "Fixture Owner",
+        "ownerEmail": "owner@example.com",
+        "pairedAt": "2026-12-09T00:00:00.000Z"
+      },
+      "team": { "id": "00000000-0000-4000-8000-00000000a001", "name": "Fixture Team" }
+    }
+  },
+  "configShared": {
+    "success": true,
+    "config": {
+      "teamId": "00000000-0000-4000-8000-00000000a001",
+      "deviceId": "00000000-0000-4000-8000-00000000d002",
+      "apiKey": "fixture-api-key",
+      "cloudflareToken": "fixture-tunnel-token",
+      "serverPort": 3456,
+      "device": {
+        "id": "00000000-0000-4000-8000-00000000d002",
+        "kind": "shared",
+        "name": "Shared machine",
+        "ownerName": null,
+        "ownerEmail": null,
+        "pairedAt": "2026-12-09T00:00:00.000Z"
+      },
+      "team": { "id": "00000000-0000-4000-8000-00000000a001", "name": "Fixture Team" }
+    }
+  },
+  "configLegacyTeamKey": {
+    "success": true,
+    "config": {
+      "teamId": "00000000-0000-4000-8000-00000000a001",
+      "cloudflareToken": "fixture-tunnel-token",
+      "apiKey": "fixture-api-key",
+      "device": {
+        "id": null,
+        "kind": "shared",
+        "name": null,
+        "ownerName": null,
+        "ownerEmail": null,
+        "pairedAt": null
+      },
+      "team": { "id": "00000000-0000-4000-8000-00000000a001", "name": "Fixture Team" }
+    }
+  },
+  "configWithoutIdentity": {
+    "success": true,
+    "config": {
+      "teamId": "00000000-0000-4000-8000-00000000a001",
+      "deviceId": "00000000-0000-4000-8000-00000000d001",
+      "apiKey": "fixture-api-key",
+      "cloudflareToken": "fixture-tunnel-token",
+      "serverPort": 3456
+    }
+  },
+  "currentPersonal": {
+    "success": true,
+    "device": {
+      "id": "00000000-0000-4000-8000-00000000d001",
+      "kind": "personal",
+      "name": "Fixture Mac",
+      "ownerName": "Fixture Owner",
+      "ownerEmail": "owner@example.com",
+      "pairedAt": "2026-12-09T00:00:00.000Z"
+    },
+    "team": { "id": "00000000-0000-4000-8000-00000000a001", "name": "Fixture Team" },
+    "retrievedAt": "2026-12-09T01:00:00.000Z"
+  },
+  "currentRejected": { "success": false, "error": "Invalid device credential" }
+}

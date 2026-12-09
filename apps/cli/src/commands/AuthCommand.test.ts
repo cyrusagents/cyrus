@@ -188,7 +188,7 @@ describe("auth --no-start", () => {
 		expect(statSync(join(home, "pairing.json")).mode & 0o777).toBe(0o600);
 	});
 
-	it("records the identity Hosted reports (CYHOST-1574 config.identity)", async () => {
+	it("records the identity Hosted reports (exact configPersonal body)", async () => {
 		const home = mkdtempSync(join(tmpdir(), "cyrus-auth-identity-"));
 		homes.push(home);
 		for (const name of ["CLOUDFLARE_TOKEN", "CYRUS_API_KEY", "CYRUS_APP_URL"])
@@ -197,21 +197,12 @@ describe("auth --no-start", () => {
 			readFileSync(
 				join(
 					__dirname,
-					"../../../../spikes/macos-app/tests/fixtures/paired-device-identity.v1.json",
+					"../../../../spikes/macos-app/tests/fixtures/paired-device-identity.json",
 				),
 				"utf8",
 			),
 		);
-		getConfig.mockResolvedValue({
-			success: true,
-			config: {
-				cloudflareToken: "fixture-tunnel",
-				apiKey: "fixture-api",
-				teamId: "00000000-0000-4000-8000-0000000000aa",
-				deviceId: "00000000-0000-4000-8000-000000000001",
-				identity: fixture.cases.personal.identity,
-			},
-		});
+		getConfig.mockResolvedValue(fixture.configPersonal);
 		vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
 		vi.spyOn(console, "log").mockImplementation(() => {});
 		const app = {
@@ -227,9 +218,9 @@ describe("auth --no-start", () => {
 			identity: {
 				kind: "personal",
 				ownerEmail: "owner@example.com",
-				workspaceName: "Fixture Workspace",
+				teamName: "Fixture Team",
 			},
 		});
-		expect(JSON.stringify(record)).not.toContain("fixture-api");
+		expect(JSON.stringify(record)).not.toContain("fixture-api-key");
 	});
 });

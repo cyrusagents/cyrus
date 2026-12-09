@@ -2,25 +2,26 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * Paired-device identity for display (CYHOST-1574 contract).
+ * Paired-device identity for display (CYHOST-1574 contract, agreed at
+ * cyrus-hosted #1594 @ 7e9ad56a, docs/paired-device-identity.md).
  *
- * Source: Hosted's `PairedDeviceIdentity` schema v1, returned at pairing as
- * `config.identity` and later by `GET /api/devices/identity`, plus the
- * additive `owner.email` (personal devices only). The shared fixture
- * `spikes/macos-app/tests/fixtures/paired-device-identity.v1.json` is kept
- * byte-identical in cyrus-hosted.
+ * Pairing (`GET /api/config`): `config.device { id, kind, name, ownerName,
+ * ownerEmail, pairedAt }` and `config.team { id, name }`.
+ * Refresh (`GET /api/devices/identity`): `{ success, device, team, retrievedAt }`.
+ * The fixture `spikes/macos-app/tests/fixtures/paired-device-identity.json` is
+ * a byte-identical copy of cyrus-hosted `docs/fixtures/paired-device-identity.json`.
  *
- * Nothing here is inferred: the kind, workspace and email come only from
- * Hosted. Fields Hosted omits stay null and are shown as "not reported".
+ * Nothing is inferred: kind, team and email come only from Hosted. Missing
+ * fields stay null and are shown as "not reported".
  */
 export interface StoredIdentity {
 	kind: "personal" | "shared";
-	workspaceId: string;
-	workspaceName: string | null;
-	/** Personal devices only. */
+	teamId: string;
+	teamName: string | null;
+	/** Personal devices only: the owner's Cyrus account email (displayed). */
 	ownerEmail: string | null;
-	/** Personal devices only. Not displayed (Connor: show the email). */
-	ownerDisplayName: string | null;
+	/** Personal devices only. Not displayed. */
+	ownerName: string | null;
 	deviceId: string | null;
 	deviceName: string | null;
 	pairedAt: string | null;
@@ -61,37 +62,38 @@ function iso(value: unknown): string | null {
 }
 
 /**
- * Validate a `PairedDeviceIdentity` v1 object. Returns null for anything that
- * isn't one, or whose workspace doesn't match the paired team.
+ * Validate Hosted's `device` + `team` pair. Returns null when either is
+ * missing or malformed, or the team differs from the paired team.
  */
 export function parseIdentity(
-	raw: unknown,
-	expectedTeamId?: string | null,
+	device: unknown,
+	team: unknown,
+	options: { expectedTeamId?: string | null; retrievedAt: string },
 ): StoredIdentity | null {
-	if (!raw || typeof raw !== "object") return null;
-	const r = raw as Record<string, unknown>;
-	if (r.schemaVersion !== 1) return null;
-	if (r.kind !== "personal" && r.kind !== "shared") return null;
-	const workspace = r.workspace as Record<string, unknown> | null | undefined;
-	const workspaceId = text(workspace?.id, 100);
-	if (!workspaceId) return null;
-	if (expectedTeamId && workspaceId !== expectedTeamId) return null;
-	const retrievedAt = iso(r.retrievedAt);
-	if (!retrievedAt) return null;
-	const owner =
-		r.kind === "personal" && r.owner && typeof r.owner === "object"
-			? (r.owner as Record<string, unknown>)
-			: null;
+	if (
+		!device ||
+		typeof device !== "object" ||
+		!team ||
+		typeof team !== "object"
+	)
+		return null;
+	const d = device as Record<string, unknown>;
+	const t = team as Record<string, unknown>;
+	if (d.kind !== "personal" && d.kind !== "shared") return null;
+	const teamId = text(t.id, 100);
+	if (!teamId) return null;
+	if (options.expectedTeamId && teamId !== options.expectedTeamId) return null;
+	const personal = d.kind === "personal";
 	return {
-		kind: r.kind,
-		workspaceId,
-		workspaceName: text(workspace?.name, 100),
-		ownerEmail: owner ? email(owner.email) : null,
-		ownerDisplayName: owner ? text(owner.displayName, 100) : null,
-		deviceId: text(r.deviceId, 100),
-		deviceName: text(r.deviceName, 100),
-		pairedAt: iso(r.pairedAt),
-		retrievedAt,
+		kind: d.kind,
+		teamId,
+		teamName: text(t.name, 100),
+		ownerEmail: personal ? email(d.ownerEmail) : null,
+		ownerName: personal ? text(d.ownerName, 100) : null,
+		deviceId: text(d.id, 100),
+		deviceName: text(d.name, 100),
+		pairedAt: iso(d.pairedAt),
+		retrievedAt: iso(options.retrievedAt) ?? new Date().toISOString(),
 	};
 }
 
@@ -120,11 +122,14 @@ export function writePairingRecord(
 
 /** The record written by `cyrus auth` from the pairing response. */
 export function pairingRecordFromConfig(
-	config: { identity?: unknown; teamId?: string },
+	config: { device?: unknown; team?: unknown; teamId?: string },
 	hostedUrl: string,
 	now: Date = new Date(),
 ): PairingRecord {
-	const identity = parseIdentity(config.identity, config.teamId);
+	const identity = parseIdentity(config.device, config.team, {
+		expectedTeamId: config.teamId,
+		retrievedAt: now.toISOString(),
+	});
 	return {
 		schemaVersion: 1,
 		status: identity ? "current" : "unknown",
@@ -219,10 +224,15 @@ export async function refreshIdentity(
 	if (isJson && response.status === 200) {
 		const body = (await response.json().catch(() => null)) as {
 			success?: boolean;
-			identity?: unknown;
+			device?: unknown;
+			team?: unknown;
+			retrievedAt?: string;
 		} | null;
 		const identity = body?.success
-			? parseIdentity(body.identity, teamId)
+			? parseIdentity(body.device, body.team, {
+					expectedTeamId: teamId,
+					retrievedAt: body.retrievedAt ?? now().toISOString(),
+				})
 			: null;
 		if (identity) {
 			write("current", identity);
