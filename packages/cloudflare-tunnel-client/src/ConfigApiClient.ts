@@ -34,6 +34,13 @@ export interface ConfigApiResponse {
 		apiKey: string;
 		/** Optional hosted-managed listener port; absent preserves legacy behavior. */
 		serverPort?: number;
+		/**
+		 * Optional pairing-time identity (CYHOST-1574, cyrus-hosted #1594 @
+		 * 7e9ad56a). Older Hosted versions omit them. Unvalidated here; clients
+		 * must validate before use.
+		 */
+		device?: unknown;
+		team?: unknown;
 	};
 	error?: string;
 }

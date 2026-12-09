@@ -2,6 +2,7 @@ import { access, cp, mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ILogger } from "cyrus-core";
+import { getRuntimeAssetsOverride } from "./runtimeAssets.js";
 
 /**
  * Deploys bundled default skills to the cyrusHome directory.
@@ -31,7 +32,7 @@ export class DefaultSkillsDeployer {
 		this.bundledSkillsPath =
 			bundledSkillsDir ??
 			join(
-				dirname(fileURLToPath(import.meta.url)),
+				getRuntimeAssetsOverride() ?? dirname(fileURLToPath(import.meta.url)),
 				"cyrus-skills-plugin",
 				"skills",
 			);

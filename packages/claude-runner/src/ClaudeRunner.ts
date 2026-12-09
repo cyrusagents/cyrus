@@ -666,7 +666,14 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				);
 			}
 
-			const pathToClaudeCodeExecutable = this.config.pathToClaudeCodeExecutable;
+			// CYRUS_CLAUDE_CODE_EXECUTABLE lets a packaged host (e.g. a
+			// `bun build --compile` binary inside the macOS app) point at a
+			// Claude Code binary it ships or installs. Without it, the SDK
+			// resolves its platform package relative to its own module URL,
+			// which does not exist inside a compiled binary's virtual filesystem.
+			const pathToClaudeCodeExecutable =
+				this.config.pathToClaudeCodeExecutable ??
+				(process.env.CYRUS_CLAUDE_CODE_EXECUTABLE?.trim() || undefined);
 
 			// On Linux, setting CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 causes the SDK
 			// to run tool invocations under a bubblewrap-backed sandbox. If the
