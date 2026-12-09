@@ -1,0 +1,5 @@
+{
+	"description": "Approved Cyrus for Mac installers. Written only by distribution/promote.ts after verification. Production stays null until a Developer ID signed, notarized release is approved.",
+	"production": { "apple-silicon": null, "intel": null },
+	"staging": {}
+}

@@ -714,7 +714,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		let header = NSMenuItem(title: "Hosted Environment", action: nil, keyEquivalent: "")
 		header.isEnabled = false
 		environmentMenu.addItem(header)
-		for (title, env) in [("Production", HostedEnvironment.production), ("Staging", .staging)] {
+		let choices: [(String, HostedEnvironment)] = DistributionChannel.current.allowsProduction
+			? [("Production", .production), ("Staging", .staging)]
+			: [("Staging", .staging)] // staging builds cannot select production
+		for (title, env) in choices {
 			let item = NSMenuItem(title: "\(title) (\(env.appURL.host ?? ""))", action: #selector(selectEnvironment(_:)), keyEquivalent: "")
 			item.representedObject = env.isProduction ? "production" : "staging"
 			item.state = current == env ? .on : .off
@@ -909,7 +912,9 @@ if args.contains("--runtime-agent") || args.contains("--legacy-runtime-agent") {
 } else if let i = args.firstIndex(of: "--environment"), i + 1 < args.count {
 	// Scripted selection for isolated tests (same persistence the menu uses).
 	switch args[i + 1] {
-	case "production": HostedEnvironment.current = .production
+	case "production":
+		guard DistributionChannel.current.allowsProduction else { print("invalid: this staging build cannot select production"); exit(2) }
+		HostedEnvironment.current = .production
 	case "staging": HostedEnvironment.current = .staging
 	default:
 		switch HostedEnvironment.validateCustom(args[i + 1]) {

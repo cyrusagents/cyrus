@@ -1,0 +1,7 @@
+# Cloudflare Worker for https://downloads.atcyrus.com (not deployed).
+# Requires: the atcyrus.com zone in the Cyrus Cloudflare account (it is: NS hugh/kiki.ns.cloudflare.com),
+# an API token with Workers Scripts:Edit + Workers Routes:Edit (+ DNS:Edit for the custom domain).
+name = "cyrus-downloads"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+routes = [{ pattern = "downloads.atcyrus.com", custom_domain = true }]

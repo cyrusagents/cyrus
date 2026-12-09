@@ -11,6 +11,18 @@
 import CryptoKit
 import Foundation
 
+/// Which distribution this build is: stamped into Info.plist by
+/// distribution/package-release.sh. Developer builds have no stamp.
+enum DistributionChannel: String {
+	case production, staging, development
+	static var current: DistributionChannel {
+		(Bundle.main.object(forInfoDictionaryKey: "CyrusDistributionChannel") as? String)
+			.flatMap(DistributionChannel.init(rawValue:)) ?? .development
+	}
+	/// Staging builds can never select or connect to production.
+	var allowsProduction: Bool { self != .staging }
+}
+
 enum HostedEnvironment: Equatable {
 	case production
 	case staging
@@ -95,7 +107,9 @@ enum HostedEnvironment: Equatable {
 	/// `CYRUS_DEVICE_HOME` overrides it for isolated testing.
 	static var baseDirectory: String {
 		if let override = ProcessInfo.processInfo.environment["CYRUS_DEVICE_HOME"] { return override }
-		return (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/Cyrus")
+		// Staging builds keep their own data, apart from a production install.
+		let folder = DistributionChannel.current == .staging ? "Cyrus Staging" : "Cyrus"
+		return (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/\(folder)")
 	}
 
 	private static var selectionURL: URL {
@@ -107,18 +121,21 @@ enum HostedEnvironment: Equatable {
 	/// test bases fully separate from a real installation.
 	static var current: HostedEnvironment {
 		get {
+			let fallback: HostedEnvironment = DistributionChannel.current.allowsProduction ? .production : .staging
 			guard let data = try? Data(contentsOf: selectionURL),
 				let json = try? JSONSerialization.jsonObject(with: data) as? [String: String]
-			else { return .production }
+			else { return fallback }
 			switch json["kind"] {
 			case "staging": return .staging
 			case "custom":
 				if let raw = json["url"], case .ok(let url, _) = validateCustom(raw) { return .custom(url) }
-				return .production
-			default: return .production
+				return fallback
+			default: return fallback
 			}
 		}
 		set {
+			// A staging build refuses to persist production.
+			if newValue == .production && !DistributionChannel.current.allowsProduction { return }
 			var json = ["kind": newValue.isProduction ? "production" : (newValue == .staging ? "staging" : "custom")]
 			if case .custom(let url) = newValue { json["url"] = url.absoluteString }
 			try? FileManager.default.createDirectory(atPath: baseDirectory, withIntermediateDirectories: true)
