@@ -31,7 +31,7 @@ home() { # an app base whose selected environment is the loopback stub (never pr
   CYRUS_DEVICE_HOME="$WORK/$1" "$HOST" --environment "http://127.0.0.1:$STUB_PORT" >/dev/null
   mkdir -p "$(eh "$WORK/$1")"; echo "$WORK/$1"
 }
-eh() { CYRUS_DEVICE_HOME="$1" "$HOST" --environment-status | sed -E 's/.* home=([^ ]+) .*/\1/'; } # selected env's home
+eh() { CYRUS_DEVICE_HOME="$1" "$HOST" --environment-status | head -1 | sed -E 's/.* home=([^ ]+) .*/\1/'; } # selected env's home
 host() { # home, logdir, extra env...  (runs host headless in background)
   local h="$1" l="$2"; shift 2
   env -i HOME="$HOME" USER="$USER" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin \

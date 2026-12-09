@@ -9,8 +9,8 @@ import { arch, cpus, hostname, platform, release, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
 import {
-	pairingIdentityFrom,
-	writePairingIdentity,
+	pairingRecordFromConfig,
+	writePairingRecord,
 } from "../services/PairingIdentity.js";
 import { EXIT_ALREADY_RUNNING } from "../services/RuntimeState.js";
 import { BaseCommand } from "./ICommand.js";
@@ -103,10 +103,11 @@ ${configResponse.config!.serverPort === undefined ? "" : `CYRUS_SERVER_PORT=${co
 			writeFileSync(envPath, envContent, { encoding: "utf-8", mode: 0o600 });
 			chmodSync(envPath, 0o600);
 			this.logSuccess(`Credentials saved to ${envPath}`);
-			// Replace any previous pairing's identity with what Hosted reported.
-			writePairingIdentity(
+			// Replace any previous pairing's identity with what Hosted reported
+			// (CYHOST-1574 config.identity); unreported stays unknown.
+			writePairingRecord(
 				this.app.cyrusHome,
-				pairingIdentityFrom(configResponse.config!, getCyrusAppUrl()),
+				pairingRecordFromConfig(configResponse.config!, getCyrusAppUrl()),
 			);
 
 			// Reload environment variables to pick up CYRUS_SETUP_PENDING

@@ -40,7 +40,7 @@ HOST="$DEST/Contents/MacOS/CyrusDevice"
 bundle_id() { /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEST/Contents/Info.plist" 2>/dev/null; }
 envstatus() { "$HOST" --environment-status; }
 log_file() { echo "$HOME/Library/Logs/CyrusDevice/runtime-$(envstatus | sed -E 's/environment=([^ ]+).*/\1/').log"; }
-home_dir() { envstatus | sed -E 's/.* home=(.+) linked=.*/\1/'; }
+home_dir() { envstatus | head -1 | sed -E 's/.* home=(.+) linked=.*/\1/'; }
 runtimes() { pgrep -f "runtime/cyrus --cyrus-home $BASE" | wc -l | tr -d ' '; }
 phase() { python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("phase"))' "$(home_dir)/runtime.json" 2>/dev/null || echo none; }
 cli_fingerprint() { [ -d "$HOME/.cyrus" ] && find "$HOME/.cyrus" -maxdepth 1 -type f \( -name '.env' -o -name 'config.json' \) -exec shasum {} + 2>/dev/null | shasum | cut -c1-12 || echo "absent"; }

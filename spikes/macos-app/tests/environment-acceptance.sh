@@ -14,7 +14,7 @@ cleanup() { for p in "${PIDS[@]}"; do kill -TERM "$p" 2>/dev/null; done; sleep 2
 trap cleanup EXIT
 sel() { CYRUS_DEVICE_HOME="$BASE" "$HOST" --environment "$1"; }
 status() { CYRUS_DEVICE_HOME="$BASE" CYRUS_DEVICE_LOG_DIR="$LOGS" "$HOST" --environment-status; }
-home_of() { status | sed -E 's/.* home=([^ ]+) .*/\1/'; }
+home_of() { status | head -1 | sed -E 's/.* home=([^ ]+) .*/\1/'; }
 stub() { # port name : logs every request
   cat > "$WORK/stub-$2.ts" <<TS
 Bun.serve({ port: $1, hostname: "127.0.0.1", fetch(req) {
@@ -88,28 +88,66 @@ grep -l "app.atcyrus.com" "$BASE"/environments/*/.env 2>/dev/null | grep -v stag
 for e in "$BASE"/environments/*/.env; do echo "$(basename "$(dirname "$e")"): $(grep '^CYRUS_APP_URL=' "$e")"; done
 echo "production home created: $([ -d "$BASE/environments/production" ] && echo yes || echo no)"
 
-echo; echo "### 9. Linked identity comes only from the pairing response (never inferred)"
-idstub() { # port name response-json
-  cat > "$WORK/idstub-$2.ts" <<TS
-Bun.serve({ port: $1, hostname: "127.0.0.1", fetch(req) {
+echo; echo "### 9. Linked identity (CYHOST-1574 v1 + owner.email), from the shared fixture only"
+FIXTURE="$HERE/fixtures/paired-device-identity.v1.json"
+cat > "$WORK/idstub.ts" <<'TS'
+// Serves the shared fixture. Port -> pairing case; refresh mode from a file.
+import { readFileSync, existsSync } from "node:fs";
+const [fixturePath, port, pairingCase, modeFile] = process.argv.slice(2);
+const fixture = JSON.parse(readFileSync(fixturePath, "utf8"));
+const TEAM = "00000000-0000-4000-8000-0000000000aa";
+Bun.serve({ port: Number(port), hostname: "127.0.0.1", fetch(req) {
   const u = new URL(req.url);
-  if (u.pathname !== "/api/config" || u.searchParams.get("auth_key") !== "cysk_synthetic_good")
-    return Response.json({ success: false, error: "Invalid auth key" }, { status: 401 });
-  return Response.json({ success: true, config: $3 });
+  if (u.pathname === "/api/config") {
+    if (u.searchParams.get("auth_key") !== "cysk_synthetic_good")
+      return Response.json({ success: false, error: "Invalid auth key" }, { status: 401 });
+    const identity = fixture.cases[pairingCase].identity;
+    return Response.json({ success: true, config: { teamId: TEAM, deviceId: identity?.deviceId ?? null,
+      apiKey: "synthetic-api", cloudflareToken: "synthetic-tunnel", serverPort: 3456,
+      ...(identity ? { identity } : {}) } }, { headers: { "cache-control": "private, no-store" } });
+  }
+  if (u.pathname === "/api/devices/identity") {
+    const ok = req.headers.get("authorization") === "Bearer synthetic-api" && req.headers.get("x-cyrus-team-id") === TEAM;
+    const mode = existsSync(modeFile) ? readFileSync(modeFile, "utf8").trim() : "renamed";
+    if (!ok || mode === "401") return Response.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    if (mode === "html") return new Response("<!DOCTYPE html><html></html>", { headers: { "content-type": "text/html; charset=utf-8" } });
+    const identity = { ...fixture.cases[pairingCase].identity, retrievedAt: new Date().toISOString() };
+    identity.workspace = { ...identity.workspace, name: "Fixture Workspace Renamed" };
+    return Response.json({ success: true, identity });
+  }
+  return new Response("not found", { status: 404 });
 }});
 TS
-  bun "$WORK/idstub-$2.ts" >/dev/null 2>&1 & PIDS+=($!)
+CYRUS="$APP/Contents/Resources/runtime/cyrus"
+idcase() { # port case : link through the app, print what the app would show
+  local port=$1 case=$2
+  bun "$WORK/idstub.ts" "$FIXTURE" "$port" "$case" "$WORK/mode-$port" >/dev/null 2>&1 & PIDS+=($!); sleep 1
+  local id; id=$(sel "http://127.0.0.1:$port" | sed -E 's/selected ([^ ]+) .*/\1/')
+  env -i HOME="$HOME" PATH=/usr/bin:/bin CYRUS_DEVICE_HOME="$BASE" CYRUS_DEVICE_LOG_DIR="$LOGS" CYRUS_DEVICE_TEST_LINK_KEY=cysk_synthetic_good "$HOST" --headless >/dev/null 2>&1 & local hp=$!; PIDS+=($hp)
+  wait_log "$id" "\] link outcome" >/dev/null; kill -TERM $hp; sleep 2
+  echo "$case: $(status | grep '^identity:' || echo 'identity: (none)')"
 }
-# Today's contract (device-code path): no kind, team name or owner.
-idstub 4994 today '{ teamId: "team-fixture", deviceId: "device-fixture", apiKey: "synthetic-api", cloudflareToken: "synthetic-tunnel", serverPort: 3652 }'
-# Proposed additive fields.
-idstub 4993 proposed '{ teamId: "team-fixture", deviceId: "device-fixture", apiKey: "synthetic-api", cloudflareToken: "synthetic-tunnel", serverPort: 3653, device: { kind: "personal", name: "Fixture Mac", ownerName: "Fixture Owner" }, team: { name: "Fixture Team" } }'
-sleep 1
-for case in "today http://127.0.0.1:4994" "proposed http://127.0.0.1:4993"; do
-  set -- $case
-  sel "$2" >/dev/null; ID=$(status | sed -E 's/environment=([^ ]+).*/\1/')
-  env -i HOME="$HOME" PATH=/usr/bin:/bin CYRUS_DEVICE_HOME="$BASE" CYRUS_DEVICE_LOG_DIR="$LOGS" CYRUS_DEVICE_TEST_LINK_KEY=cysk_synthetic_good "$HOST" --headless >/dev/null 2>&1 & HP=$!; PIDS+=($HP)
-  wait_log "$ID" "\] link outcome" >/dev/null; kill -TERM $HP; sleep 2
-  say_id="$(status | grep '^identity:' || echo 'identity: (none)')"
-  echo "$1 contract -> $say_id"
-done
+idcase 4994 personal
+idcase 4993 teamRunner
+idcase 4992 legacyTeamRunner
+idcase 4991 personalWithoutEmail
+idcase 4990 identityOmitted
+
+echo; echo "### 10. Refresh from /api/devices/identity (what the app runs on launch and menu open)"
+sel "http://127.0.0.1:4993" >/dev/null; H=$(home_of)
+echo "renamed upstream -> $("$CYRUS" __refresh-identity --cyrus-home "$H") | $(status | grep '^identity:')"
+echo html > "$WORK/mode-4993"
+echo "200 text/html     -> $("$CYRUS" __refresh-identity --cyrus-home "$H") | $(status | grep '^identity:')"
+echo 401 > "$WORK/mode-4993"
+echo "401               -> $("$CYRUS" __refresh-identity --cyrus-home "$H") | $(status | grep '^identity:')"
+grep -q "synthetic-api" "$H/pairing.json" && echo "API key in pairing.json: YES (bad)" || echo "API key in pairing.json: no"
+
+echo; echo "### 11. Relaunch persistence and environment isolation"
+sel "http://127.0.0.1:4994" >/dev/null
+env -i HOME="$HOME" PATH=/usr/bin:/bin CYRUS_DEVICE_HOME="$BASE" CYRUS_DEVICE_LOG_DIR="$LOGS" "$HOST" --headless >/dev/null 2>&1 & HP=$!; PIDS+=($HP); sleep 3; kill -TERM $HP; sleep 2
+echo "personal env after relaunch:   $(status | grep '^identity:')"
+sel "http://127.0.0.1:4993" >/dev/null
+echo "team env (separate home):      $(status | grep '^identity:')"
+sel staging >/dev/null
+echo "staging env (never linked):    $(status | grep '^identity:' || echo 'identity: (none)')"
+grep -l "owner@example.com" "$BASE"/environments/*/pairing.json 2>/dev/null | sed -E 's#.*/environments/([^/]+)/.*#email stored only in: \1#'

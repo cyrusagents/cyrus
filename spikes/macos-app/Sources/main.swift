@@ -581,7 +581,7 @@ enum LoginItem {
 // MARK: - Menu bar
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 	let supervisor = RuntimeSupervisor(layout: .current())
 	var statusItem: NSStatusItem!
 	let statusLine = NSMenuItem(title: "Not linked", action: nil, keyEquivalent: "")
@@ -647,10 +647,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		menu.addItem(.separator())
 		menu.addItem(withTitle: "Quit Cyrus", action: #selector(quit), keyEquivalent: "q")
 		statusItem.menu = menu
+		menu.delegate = self
 
 		supervisor.onStateChange = { [weak self] state in self?.render(state) }
 		linkModel.onLink = { [weak self] key in
-			self?.supervisor.link(authKey: key) { outcome in self?.linkModel.linkFinished(outcome) }
+			self?.supervisor.link(authKey: key) { outcome in
+				self?.linkModel.linkFinished(outcome)
+				self?.refreshIdentity()
+				self?.refreshIdentityFromHosted(force: true)
+			}
 		}
 		linkModel.onRestart = { [weak self] in self?.supervisor.restart() }
 		linkModel.onQuit = { NSApp.terminate(nil) }
@@ -659,6 +664,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
 		}
 		linkModel.onOpenLog = { [weak self] in self?.openLog() }
+		linkModel.onRelink = { [weak self] in self?.relink() }
 		linkWindow.onVisibilityChange = { [weak self] shown in
 			guard let self else { return }
 			log("window \(shown ? "shown" : "closed"); runtime \(self.supervisor.state)")
@@ -669,6 +675,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		render(supervisor.state)
 
 		if RuntimeSupervisor.isLinked { supervisor.start() }
+		refreshIdentityFromHosted(force: true)
 		// At sign-in on a linked Mac: run quietly in the menu bar.
 		if !(launchedAtLogin && RuntimeSupervisor.isLinked) {
 			linkWindow.show(splash: true)
@@ -763,6 +770,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	func switchEnvironment(to target: HostedEnvironment) {
 		guard target != HostedEnvironment.current else { return }
 		let linked = supervisor.switchEnvironment(to: target)
+		refreshIdentityFromHosted(force: true)
 		rebuildEnvironmentMenu()
 		linkModel.environmentBadge = target.badge
 		linkModel.error = nil
@@ -786,6 +794,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		linkModel.runtime = summary
 	}
 
+	/// Last refresh per environment, to throttle menu-open refreshes.
+	var lastIdentityRefresh: [String: Date] = [:]
+
+	/// Ask Hosted for the current identity (`cyrus __refresh-identity`, which
+	/// uses this environment's own pairing credentials; the app never handles
+	/// them), then redraw. Pairing-time data is shown until this completes.
+	func refreshIdentityFromHosted(force: Bool = false) {
+		let env = HostedEnvironment.current
+		guard RuntimeSupervisor.isLinked else { return }
+		if !force, let last = lastIdentityRefresh[env.id], Date().timeIntervalSince(last) < 60 { return }
+		lastIdentityRefresh[env.id] = Date()
+		let layout = RuntimeLayout.current()
+		let process = Process()
+		process.executableURL = layout.cyrusBinary
+		process.arguments = ["__refresh-identity", "--cyrus-home", env.cyrusHome]
+		process.environment = layout.environment()
+		process.standardOutput = Pipe(); process.standardError = FileHandle.nullDevice
+		process.terminationHandler = { [weak self] p in
+			DispatchQueue.main.async {
+				guard let self else { return }
+				log("identity refresh (\(env.id)): exit \(p.terminationStatus)")
+				// Only redraw if the user hasn't switched environments meanwhile.
+				if HostedEnvironment.current == env { self.refreshIdentity() }
+			}
+		}
+		do { try process.run() } catch { log("identity refresh failed to start: \(error)") }
+	}
+
+	func menuWillOpen(_ menu: NSMenu) { refreshIdentityFromHosted() }
+
 	/// Identity and environment as separate disabled menu lines, plus the
 	/// window's identity rows. Read from the selected environment's pairing.
 	func refreshIdentity() {
@@ -795,9 +833,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		infoItems.forEach { menu.removeItem($0) }
 		var lines: [String] = []
 		if let identity {
-			lines.append(identity.kindLabel ?? "Link type not reported")
-			if let team = identity.teamName { lines.append("Team: \(team)") }
-			if let owner = identity.ownerName { lines.append("Owner: \(owner)") }
+			if identity.status == .revoked {
+				lines.append("Pairing no longer valid")
+			} else {
+				lines.append(identity.typeLabel ?? "Link type not reported")
+				if let detail = identity.detail { lines.append("\(detail.label): \(detail.value ?? "Not reported")") }
+			}
 		}
 		if let badge = HostedEnvironment.current.badge {
 			lines.append("Environment: \(badge.title)")
@@ -883,7 +924,7 @@ if args.contains("--runtime-agent") || args.contains("--legacy-runtime-agent") {
 	let env = HostedEnvironment.current
 	print("environment=\(env.id) url=\(env.appURL.absoluteString) home=\(env.cyrusHome) linked=\(RuntimeSupervisor.isLinked) paired=\(env.pairedURL ?? "-") mismatch=\(env.pairingMismatch ?? "none")")
 	if let id = LinkIdentity.load(home: env.cyrusHome) {
-		print("identity: kind=\(id.kind ?? "not-reported") team=\(id.teamName ?? "-") owner=\(id.ownerName ?? "-") device=\(id.deviceName ?? "-")")
+		print("identity: status=\(id.status.rawValue) type=\(id.typeLabel ?? "not-reported") \(id.detail.map { "\($0.label)=\($0.value ?? "not-reported")" } ?? "")")
 	}
 } else if args.contains("--duplicate-check") {
 	print(DuplicateGuard.conflict(home: RuntimeLayout.cyrusHome) ?? "no conflict")

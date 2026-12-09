@@ -16,11 +16,26 @@ import { SelfAddRepoCommand } from "./commands/SelfAddRepoCommand.js";
 import { SelfAuthCommand } from "./commands/SelfAuthCommand.js";
 import { StartCommand } from "./commands/StartCommand.js";
 import { createErrorReporter } from "./services/createErrorReporter.js";
+import { REFRESH_EXIT, refreshIdentity } from "./services/PairingIdentity.js";
 
 // Private Git credential helper entry point. Dispatch before env preload,
 // Sentry and commander so Git sees nothing but credential protocol output.
 if (process.argv[2] === "__git-credential") {
 	process.exit(runGitCredentialHelper(process.argv.slice(3)));
+}
+
+// Private identity refresh for hosts such as the macOS app:
+// `cyrus __refresh-identity --cyrus-home <home>`. Reads that home's own
+// pairing credentials, updates <home>/pairing.json, prints one status word.
+if (process.argv[2] === "__refresh-identity") {
+	const i = process.argv.indexOf("--cyrus-home");
+	const home =
+		i > 0 && process.argv[i + 1]
+			? resolve(process.argv[i + 1]!)
+			: join(homedir(), ".cyrus");
+	const outcome = await refreshIdentity(home);
+	process.stdout.write(`${outcome}\n`);
+	process.exit(REFRESH_EXIT[outcome]);
 }
 
 // Get the directory of the current module for reading package.json

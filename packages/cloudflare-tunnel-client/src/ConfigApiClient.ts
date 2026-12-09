@@ -35,15 +35,11 @@ export interface ConfigApiResponse {
 		/** Optional hosted-managed listener port; absent preserves legacy behavior. */
 		serverPort?: number;
 		/**
-		 * Optional identity of what was linked (proposed additive fields; older
-		 * Hosted versions omit them and older CLIs ignore them).
+		 * Optional pairing-time identity snapshot (CYHOST-1574, schema v1, plus
+		 * the additive owner.email for personal devices). Older Hosted versions
+		 * omit it. Unvalidated here; clients must validate before use.
 		 */
-		device?: {
-			kind?: "personal" | "shared";
-			name?: string;
-			ownerName?: string | null;
-		};
-		team?: { name?: string };
+		identity?: unknown;
 	};
 	error?: string;
 }

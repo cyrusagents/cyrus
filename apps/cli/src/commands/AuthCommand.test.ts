@@ -184,28 +184,32 @@ describe("auth --no-start", () => {
 		// Today's Hosted reports no kind: it is recorded as unknown, not guessed.
 		expect(
 			JSON.parse(readFileSync(join(home, "pairing.json"), "utf8")),
-		).toMatchObject({ kind: null, teamName: null });
+		).toMatchObject({ status: "unknown", identity: null });
 		expect(statSync(join(home, "pairing.json")).mode & 0o777).toBe(0o600);
 	});
 
-	it("records the kind and identity Hosted reports", async () => {
+	it("records the identity Hosted reports (CYHOST-1574 config.identity)", async () => {
 		const home = mkdtempSync(join(tmpdir(), "cyrus-auth-identity-"));
 		homes.push(home);
 		for (const name of ["CLOUDFLARE_TOKEN", "CYRUS_API_KEY", "CYRUS_APP_URL"])
 			vi.stubEnv(name, undefined);
+		const fixture = JSON.parse(
+			readFileSync(
+				join(
+					__dirname,
+					"../../../../spikes/macos-app/tests/fixtures/paired-device-identity.v1.json",
+				),
+				"utf8",
+			),
+		);
 		getConfig.mockResolvedValue({
 			success: true,
 			config: {
 				cloudflareToken: "fixture-tunnel",
 				apiKey: "fixture-api",
-				teamId: "team-fixture",
-				deviceId: "device-fixture",
-				device: {
-					kind: "personal",
-					name: "Fixture Mac",
-					ownerName: "Fixture Owner",
-				},
-				team: { name: "Fixture Team" },
+				teamId: "00000000-0000-4000-8000-0000000000aa",
+				deviceId: "00000000-0000-4000-8000-000000000001",
+				identity: fixture.cases.personal.identity,
 			},
 		});
 		vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
@@ -216,15 +220,16 @@ describe("auth --no-start", () => {
 			logger: { success: vi.fn(), error: vi.fn(), divider: vi.fn() },
 		} as unknown as Application;
 		await new AuthCommand(app).execute(["fixture-auth", "--no-start"]);
-		expect(
-			JSON.parse(readFileSync(join(home, "pairing.json"), "utf8")),
-		).toMatchObject({
-			kind: "personal",
-			deviceName: "Fixture Mac",
-			ownerName: "Fixture Owner",
-			teamName: "Fixture Team",
-			teamId: "team-fixture",
-			deviceId: "device-fixture",
+		const record = JSON.parse(readFileSync(join(home, "pairing.json"), "utf8"));
+		expect(record).toMatchObject({
+			status: "current",
+			source: "pairing",
+			identity: {
+				kind: "personal",
+				ownerEmail: "owner@example.com",
+				workspaceName: "Fixture Workspace",
+			},
 		});
+		expect(JSON.stringify(record)).not.toContain("fixture-api");
 	});
 });

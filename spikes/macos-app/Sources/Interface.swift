@@ -24,19 +24,33 @@ struct EnvironmentBadge: Equatable {
 	let detail: String  // "staging.app.atcyrus.com"
 }
 
-/// What this Mac is linked as, exactly as Hosted reported it at pairing
-/// (`<home>/pairing.json`, written by `cyrus auth`). Never inferred: when
-/// Hosted didn't report a field it stays nil and the UI says so.
+/// What this Mac is linked as, from `<home>/pairing.json` (written by
+/// `cyrus auth` from Hosted's `config.identity` and kept current by
+/// `cyrus __refresh-identity`; CYHOST-1574 schema v1 + `owner.email`).
+/// Never inferred: unreported fields stay nil and the UI says so.
 struct LinkIdentity: Equatable {
-	var kind: String?
-	var deviceName: String?
-	var ownerName: String?
-	var teamName: String?
+	enum Status: String { case current, stale, revoked, unknown }
+	var status: Status = .unknown
+	var kind: String?          // "personal" | "shared"
+	var ownerEmail: String?    // personal devices only
+	var workspaceName: String? // the team
+	var isFixture = false
 
-	var kindLabel: String? {
+	/// "Personal device" / "Team runner" (Hosted's terms); nil if unreported.
+	var typeLabel: String? {
 		switch kind {
 		case "personal": return "Personal device"
-		case "shared": return "Shared machine"
+		case "shared": return "Team runner"
+		default: return nil
+		}
+	}
+
+	/// Connor's rule: a personal device shows its account email; a team
+	/// runner shows its team name.
+	var detail: (label: String, value: String?)? {
+		switch kind {
+		case "personal": return ("Account", ownerEmail)
+		case "shared": return ("Team", workspaceName)
 		default: return nil
 		}
 	}
@@ -44,16 +58,17 @@ struct LinkIdentity: Equatable {
 	static func load(home: String) -> LinkIdentity? {
 		let url = URL(fileURLWithPath: home).appendingPathComponent("pairing.json")
 		guard let data = try? Data(contentsOf: url),
-			let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-		func text(_ key: String) -> String? {
-			(json[key] as? String).flatMap { $0.isEmpty ? nil : $0 }
-		}
+			let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+			json["schemaVersion"] as? Int == 1 else { return nil }
+		let status = Status(rawValue: json["status"] as? String ?? "") ?? .unknown
+		guard let id = json["identity"] as? [String: Any] else { return LinkIdentity(status: status) }
+		func text(_ key: String) -> String? { (id[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
 		let kind = text("kind")
 		return LinkIdentity(
+			status: status,
 			kind: kind == "personal" || kind == "shared" ? kind : nil,
-			deviceName: text("deviceName"),
-			ownerName: kind == "personal" ? text("ownerName") : nil,
-			teamName: text("teamName"))
+			ownerEmail: kind == "personal" ? text("ownerEmail") : nil,
+			workspaceName: text("workspaceName"))
 	}
 }
 
@@ -248,6 +263,7 @@ final class LinkModel: ObservableObject {
 	var onToggleLaunchAtLogin: (() -> Void)?
 	var onOpenMenuBarSettings: (() -> Void)?
 	var onOpenLog: (() -> Void)?
+	var onRelink: (() -> Void)?
 
 	init(phase: Phase, showSplash: Bool, reduceMotion: Bool) {
 		self.phase = phase
@@ -490,24 +506,28 @@ struct LinkedView: View {
 	let justNow: Bool
 	@State private var appeared = false
 	private var shown: Bool { appeared || model.isStaticRender }
+	/// Hosted rejected this Mac's pairing: never claim it is linked.
+	private var revoked: Bool { model.identity?.status == .revoked }
 
 	var body: some View {
 		VStack(spacing: 0) {
 			ZStack {
-				Circle().fill(Color.cyrusSuccess.opacity(0.12)).frame(width: 64, height: 64)
-				Image(systemName: "checkmark")
+				Circle().fill((revoked ? Color.orange : Color.cyrusSuccess).opacity(0.12)).frame(width: 64, height: 64)
+				Image(systemName: revoked ? "exclamationmark" : "checkmark")
 					.font(.system(size: 24, weight: .semibold))
-					.foregroundStyle(Color.cyrusSuccess)
+					.foregroundStyle(revoked ? Color.orange : Color.cyrusSuccess)
 			}
 			.scaleEffect(shown || model.reduceMotion ? 1 : 0.9)
 			.opacity(shown ? 1 : 0)
 			.padding(.bottom, 20)
 
-			Text("This Mac is linked")
+			Text(revoked ? "This Mac is no longer linked" : "This Mac is linked")
 				.font(.system(size: 20, weight: .semibold))
 				.tracking(-0.3)
 				.padding(.bottom, 6)
-			Text(justNow
+			Text(revoked
+				? "Cyrus revoked this pairing.\nLink this Mac again to reconnect."
+				: justNow
 				? "You can close this window.\nRuntime status lives in the menu bar."
 				: "Runtime status and controls\nalso live in the menu bar.")
 				.font(.system(size: 13))
@@ -516,8 +536,10 @@ struct LinkedView: View {
 				.lineSpacing(2)
 				.padding(.bottom, 20)
 
-			IdentityRows(identity: model.identity)
-				.padding(.bottom, 12)
+			if !revoked {
+				IdentityRows(identity: model.identity)
+					.padding(.bottom, 12)
+			}
 
 			RuntimeStatusRow(model: model)
 				.padding(.bottom, 12)
@@ -527,7 +549,9 @@ struct LinkedView: View {
 					.padding(.bottom, 12)
 			}
 
-			Button("Done") { model.onClose?() }
+			Button(revoked ? "Link Again" : "Done") {
+				if revoked { model.onRelink?() } else { model.onClose?() }
+			}
 				.buttonStyle(PrimaryButtonStyle())
 				.keyboardShortcut(.defaultAction)
 				.padding(.bottom, 10)
@@ -572,13 +596,12 @@ struct EnvironmentBadgeView: View {
 /// What this Mac is linked as, one fact per line.
 struct IdentityRows: View {
 	let identity: LinkIdentity?
+	private let notReported = "Not reported by Cyrus"
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
-			row("Type", identity?.kindLabel, missing: "Not reported by Cyrus")
-			if let team = identity?.teamName { row("Team", team) }
-			if let owner = identity?.ownerName { row("Owner", owner) }
-			if let device = identity?.deviceName, device != identity?.kindLabel { row("Device", device) }
+			row("Type", identity?.typeLabel)
+			if let detail = identity?.detail { row(detail.label, detail.value) }
 		}
 		.padding(12)
 		.frame(maxWidth: .infinity, alignment: .leading)
@@ -588,18 +611,21 @@ struct IdentityRows: View {
 		)
 	}
 
+	private enum Emphasis { case normal, warning }
+
 	@ViewBuilder
-	private func row(_ label: String, _ value: String?, missing: String = "") -> some View {
+	private func row(_ label: String, _ value: String?, emphasis: Emphasis = .normal) -> some View {
 		HStack(alignment: .firstTextBaseline, spacing: 12) {
 			Text(label)
 				.font(.system(size: 12))
 				.foregroundStyle(.secondary)
-				.frame(width: 52, alignment: .leading)
-			Text(value ?? missing)
+				.frame(width: 58, alignment: .leading)
+			Text(value ?? notReported)
 				.font(.system(size: 13, weight: value == nil ? .regular : .medium))
-				.foregroundStyle(value == nil ? .secondary : .primary)
+				.foregroundStyle(value == nil ? Color.secondary : (emphasis == .warning ? Color.orange : Color.primary))
 				.lineLimit(1)
-				.truncationMode(.tail)
+				.truncationMode(.middle)
+				.textSelection(.enabled)
 			Spacer(minLength: 0)
 		}
 	}
@@ -811,12 +837,12 @@ enum StateRenderer {
 			state("4-error") { $0.authKey = "cysk_expired_example"; $0.error = LinkModel.friendly("Invalid auth key") }
 			state("5-linked-starting") {
 				$0.phase = .linked(justNow: true)
-				$0.identity = LinkIdentity(kind: "personal", deviceName: "Fixture Mac", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.identity = LinkIdentity(status: .current, kind: "personal", ownerEmail: "owner@example.com", workspaceName: "Fixture Workspace", isFixture: true)
 				$0.runtime = RuntimeSummary(.starting(pid: 1), linked: true)
 			}
 			state("6-linked-running") {
 				$0.phase = .linked(justNow: true)
-				$0.identity = LinkIdentity(kind: "shared", deviceName: "Shared machine", teamName: "Fixture Team")
+				$0.identity = LinkIdentity(status: .current, kind: "shared", workspaceName: "Fixture Workspace", isFixture: true)
 				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
 				$0.launchAtLogin = .enabled
 			}
@@ -840,7 +866,7 @@ enum StateRenderer {
 			state("14-staging-linked-worst-case") {
 				$0.phase = .linked(justNow: true)
 				$0.environmentBadge = HostedEnvironment.staging.badge
-				$0.identity = LinkIdentity(kind: "personal", deviceName: "Fixture Mac Studio", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.identity = LinkIdentity(status: .current, kind: "personal", ownerEmail: "owner@example.com", workspaceName: "Fixture Workspace", isFixture: true)
 				$0.runtime = RuntimeSummary(.restarting(attempt: 2, reason: "Cloudflare tunnel failed to start"), linked: true)
 				$0.launchAtLogin = .requiresApproval
 				$0.menuBarHidden = true
@@ -848,28 +874,38 @@ enum StateRenderer {
 			state("15-staging-linked-typical") {
 				$0.phase = .linked(justNow: true)
 				$0.environmentBadge = HostedEnvironment.staging.badge
-				$0.identity = LinkIdentity(kind: "personal", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.identity = LinkIdentity(status: .current, kind: "personal", ownerEmail: "owner@example.com", workspaceName: "Fixture Workspace", isFixture: true)
 				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
 			}
 			state("16-long-preview-url") {
 				$0.phase = .linked(justNow: true)
 				$0.environmentBadge = HostedEnvironment.custom(URL(string: "https://cyrus-preview-cypack-1682-macos-app-device-linking-identity.vercel.app")!).badge
-				$0.identity = LinkIdentity(kind: "shared", deviceName: "Shared machine", teamName: "Fixture Team With A Rather Long Name Inc.")
+				$0.identity = LinkIdentity(status: .current, kind: "shared", workspaceName: "Fixture Workspace", isFixture: true)
 				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
 			}
 			state("17-custom-linked-banner") {
 				$0.phase = .linked(justNow: true)
 				$0.environmentBadge = HostedEnvironment.custom(URL(string: "https://cyrus-preview-my-branch.vercel.app")!).badge
-				$0.identity = LinkIdentity(kind: "personal", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.identity = LinkIdentity(status: .current, kind: "personal", ownerEmail: "owner@example.com", workspaceName: "Fixture Workspace", isFixture: true)
 				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
 				$0.menuBarHidden = true
 			}
 			state("18-staging-linked-banner") {
 				$0.phase = .linked(justNow: true)
 				$0.environmentBadge = HostedEnvironment.staging.badge
-				$0.identity = LinkIdentity(kind: "personal", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.identity = LinkIdentity(status: .current, kind: "personal", ownerEmail: "owner@example.com", workspaceName: "Fixture Workspace", isFixture: true)
 				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
 				$0.menuBarHidden = true
+			}
+			state("19-personal-email-not-reported") {
+				$0.phase = .linked(justNow: false)
+				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
+				$0.identity = LinkIdentity(status: .current, kind: "personal", workspaceName: "Fixture Workspace")
+			}
+			state("20-pairing-revoked") {
+				$0.phase = .linked(justNow: false)
+				$0.runtime = RuntimeSummary(.stopped, linked: true)
+				$0.identity = LinkIdentity(status: .revoked)
 			}
 			state("13-linked-kind-not-reported") {
 				$0.phase = .linked(justNow: false)
@@ -878,7 +914,7 @@ enum StateRenderer {
 			}
 			state("12-preview-linked") {
 				$0.phase = .linked(justNow: true)
-				$0.identity = LinkIdentity(kind: "personal", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.identity = LinkIdentity(status: .current, kind: "personal", ownerEmail: "owner@example.com", workspaceName: "Fixture Workspace", isFixture: true)
 				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
 				$0.environmentBadge = HostedEnvironment.custom(URL(string: "https://cyrus-preview-my-branch.vercel.app")!).badge
 			}
