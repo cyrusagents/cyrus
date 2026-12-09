@@ -187,7 +187,7 @@ final class LinkModel: ObservableObject {
 	static func friendly(_ reason: String) -> String {
 		let r = reason.lowercased()
 		if r.contains("invalid") || r.contains("expired") || r.contains("401") || r.contains("not found") {
-			return "That key didn’t work — it may have expired."
+			return "That key didn’t work. It may have expired."
 		}
 		if r.contains("timed out") || r.contains("fetch") || r.contains("network") || r.contains("connect") {
 			return "Couldn’t reach Cyrus. Check your connection."
@@ -395,7 +395,7 @@ struct LinkedView: View {
 				.tracking(-0.3)
 				.padding(.bottom, 6)
 			Text(justNow
-				? "Cyrus is running. You can close this window —\nstatus lives in the menu bar."
+				? "Cyrus is running. You can close this window.\nStatus lives in the menu bar."
 				: "This Mac is linked. Status and controls\nlive in the menu bar.")
 				.font(.system(size: 13))
 				.foregroundStyle(.secondary)
