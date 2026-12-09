@@ -20,7 +20,6 @@ overrides:
   '@hono/node-server': '>=2.0.5'
   '@opentelemetry/propagator-jaeger': '>=2.9.0'
   cross-spawn@<7.1.2: '>=7.1.2 <8'
-  ws@>=8.0.0 <8.23.0: '>=8.23.0 <9'
   semver@>=7.0.0 <7.5.2: '>=7.5.2'
   esbuild@<=0.24.2: '>=0.25.0'
   proxy-addr@<2.0.8: '>=2.0.8'

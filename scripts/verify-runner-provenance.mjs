@@ -38,24 +38,23 @@ export const REQUIRED_PROVENANCE = {
 		subscriptionType: "max",
 	},
 	installed: {
-		agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.336"],
-		apiSdk: ["@anthropic-ai/sdk", "1.17.0"],
-		core: ["cyrus-core", "0.2.87-test.5"],
-		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.336"],
-		nativeClaudeCodeVersion: "2.1.336",
+		agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.337"],
+		apiSdk: ["@anthropic-ai/sdk", "1.18.0"],
+		core: ["cyrus-core", "0.2.87-test.6"],
+		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.337"],
+		nativeClaudeCodeVersion: "2.1.337",
 		nativeExecutableSha256:
-			"5ff7d132ea6b4c7bed79e6d51d617585a7e3dd24b69bec55904fbed685e47772",
-		runner: ["cyrus-claude-runner", "0.2.87-test.5"],
+			"75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f",
+		runner: ["cyrus-claude-runner", "0.2.87-test.6"],
 	},
 	source: {
-		featureCommit: "7eb7b05b35d96a4c2f8242dcfb5e70fd18509ca4",
-		pullRequest: 1644,
+		featureCommit: "c3f04bd94d265b8c403c610c7c895f5d43417c00",
+		pullRequest: 1652,
 		repository: "cyrusagents/cyrus",
 	},
 };
-// The immutable installed-runtime receipt above remains bound to test.5. Keep
-// the workspace-native pin separate so a core-only test release can advance the
-// source SDK without rewriting historical runner provenance.
+// Keep the workspace-native pin separate from the immutable installed-runtime
+// receipt so a future source-only bump does not silently rewrite provenance.
 export const WORKSPACE_AGENT_RUNTIME = {
 	agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.337"],
 	native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.337"],
@@ -67,7 +66,7 @@ const REQUIRED_TEST_RELEASE = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
-	version: "0.2.87-test.5",
+	version: "0.2.87-test.6",
 };
 
 function run(command, args, options = {}) {

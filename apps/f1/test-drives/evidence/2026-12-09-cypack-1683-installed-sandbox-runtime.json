@@ -1,0 +1,80 @@
+{
+	"schemaVersion": 1,
+	"issue": "CYPACK-1683",
+	"status": "PASS",
+	"acceptanceSatisfied": true,
+	"attemptedAt": "2026-12-09T16:11:44Z",
+	"publication": {
+		"workflowRun": "https://github.com/cyrusagents/cyrus/actions/runs/48256312668",
+		"registryArtifactsMatchPublicationArtifacts": true,
+		"cleanInstallMatrixPassed": true,
+		"distTags": {
+			"test": "0.2.87-test.6",
+			"latest": "0.2.86"
+		}
+	},
+	"sessionWritesLost": false,
+	"pendingWork": false,
+	"provenance": {
+		"commit": "873dda0e0871905896d31a017ee52ef86453be1d",
+		"featureCommit": "c3f04bd94d265b8c403c610c7c895f5d43417c00",
+		"prHeadAtVerification": "9a6d6bd3b73281e0f3ae9cf931dcec13800b41dc",
+		"pullRequest": "cyrusagents/cyrus#1652",
+		"runnerTarballSha256": "c4c93af03c866a13807c73b94a457ee8a75aa5f5c4a67323024b2884cb0b28d1",
+		"runnerTreeSha256": "af9c851c33fb1e6669476035d3f415fca5ff59e253c728505996dafd39fd1afe",
+		"coreTarballSha256": "4900801cf49a4e9575e985832de4280388377eb4afee93ac7fc4cd7e6d4f3d7e",
+		"coreTreeSha256": "47d3e4cc0be2982033d130299138902d632d16efe7402dd5d2d7cb539320ea6f",
+		"consumerLockSha256": "554f22c7af276e4e967f462bae82ab58cc647b7d43c79ebea710739fd7a05f2f",
+		"nativeExecutableSha256": "75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f"
+	},
+	"package": "cyrus-claude-runner@0.2.87-test.6",
+	"installed": {
+		"core": "cyrus-core@0.2.87-test.6",
+		"agentSdk": "@anthropic-ai/claude-agent-sdk@0.3.337",
+		"apiSdk": "@anthropic-ai/sdk@1.18.0",
+		"native": "@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.337"
+	},
+	"identity": {
+		"accountEmailSha256": "d3f063f14875fb814af753daad734c68f131c5680ca5f190dc18e0a2fded380a",
+		"apiProvider": "firstParty",
+		"authMethod": "claude.ai",
+		"osUser": "agentops",
+		"subscriptionType": "max"
+	},
+	"configuration": {
+		"configDir": "/Users/agentops",
+		"sandbox": {
+			"allowUnsandboxedCommands": false,
+			"autoAllowBashIfSandboxed": true,
+			"enabled": true,
+			"filesystem": {
+				"allowRead": ["."],
+				"allowWrite": ["."]
+			}
+		},
+		"secureStorageConfigDir": ""
+	},
+	"claudeCodeVersion": "2.1.337",
+	"model": ["claude-haiku-5-5", "claude-opus-5-5"],
+	"elapsedMs": 3207,
+	"read": {
+		"filePath": "/private/tmp/cypack-1683-runtime-test6.ja8aSk/consumer/package.json",
+		"isError": false,
+		"resultReceived": true
+	},
+	"bash": {
+		"blockedPrematureAttempts": 0,
+		"command": "pwd",
+		"timeout": 10000,
+		"foreground": true,
+		"isError": false,
+		"resultReceived": true
+	},
+	"finalText": "SDK_RUNTIME_OK",
+	"result": {
+		"subtype": "success",
+		"isError": false,
+		"numTurns": 3
+	},
+	"cleanStop": true
+}
