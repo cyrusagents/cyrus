@@ -8,6 +8,10 @@ import {
 import { arch, cpus, hostname, platform, release, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
+import {
+	pairingIdentityFrom,
+	writePairingIdentity,
+} from "../services/PairingIdentity.js";
 import { EXIT_ALREADY_RUNNING } from "../services/RuntimeState.js";
 import { BaseCommand } from "./ICommand.js";
 
@@ -99,6 +103,11 @@ ${configResponse.config!.serverPort === undefined ? "" : `CYRUS_SERVER_PORT=${co
 			writeFileSync(envPath, envContent, { encoding: "utf-8", mode: 0o600 });
 			chmodSync(envPath, 0o600);
 			this.logSuccess(`Credentials saved to ${envPath}`);
+			// Replace any previous pairing's identity with what Hosted reported.
+			writePairingIdentity(
+				this.app.cyrusHome,
+				pairingIdentityFrom(configResponse.config!, getCyrusAppUrl()),
+			);
 
 			// Reload environment variables to pick up CYRUS_SETUP_PENDING
 			// dotenv does not clear absent keys when switching to a legacy registration.

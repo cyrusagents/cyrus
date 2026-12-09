@@ -50,9 +50,11 @@ enum HostedEnvironment: Equatable {
 		}
 	}
 
-	/// "Staging · staging.app.atcyrus.com"; nil for production.
-	var badge: String? {
-		isProduction ? nil : "\(label) · \(appURL.host ?? appURL.absoluteString)\(appURL.port.map { ":\($0)" } ?? "")"
+	/// Shown for non-production selections, as two separate lines.
+	var badge: EnvironmentBadge? {
+		isProduction ? nil : EnvironmentBadge(
+			title: label,
+			detail: "\(appURL.host ?? appURL.absoluteString)\(appURL.port.map { ":\($0)" } ?? "")")
 	}
 
 	// MARK: Validation

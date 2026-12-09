@@ -87,3 +87,29 @@ echo "homes: $(ls "$BASE/environments" | tr '\n' ' ')"
 grep -l "app.atcyrus.com" "$BASE"/environments/*/.env 2>/dev/null | grep -v staging | sed 's/^/production URL in a pairing: /' || true
 for e in "$BASE"/environments/*/.env; do echo "$(basename "$(dirname "$e")"): $(grep '^CYRUS_APP_URL=' "$e")"; done
 echo "production home created: $([ -d "$BASE/environments/production" ] && echo yes || echo no)"
+
+echo; echo "### 9. Linked identity comes only from the pairing response (never inferred)"
+idstub() { # port name response-json
+  cat > "$WORK/idstub-$2.ts" <<TS
+Bun.serve({ port: $1, hostname: "127.0.0.1", fetch(req) {
+  const u = new URL(req.url);
+  if (u.pathname !== "/api/config" || u.searchParams.get("auth_key") !== "cysk_synthetic_good")
+    return Response.json({ success: false, error: "Invalid auth key" }, { status: 401 });
+  return Response.json({ success: true, config: $3 });
+}});
+TS
+  bun "$WORK/idstub-$2.ts" >/dev/null 2>&1 & PIDS+=($!)
+}
+# Today's contract (device-code path): no kind, team name or owner.
+idstub 4994 today '{ teamId: "team-fixture", deviceId: "device-fixture", apiKey: "synthetic-api", cloudflareToken: "synthetic-tunnel", serverPort: 3652 }'
+# Proposed additive fields.
+idstub 4993 proposed '{ teamId: "team-fixture", deviceId: "device-fixture", apiKey: "synthetic-api", cloudflareToken: "synthetic-tunnel", serverPort: 3653, device: { kind: "personal", name: "Fixture Mac", ownerName: "Fixture Owner" }, team: { name: "Fixture Team" } }'
+sleep 1
+for case in "today http://127.0.0.1:4994" "proposed http://127.0.0.1:4993"; do
+  set -- $case
+  sel "$2" >/dev/null; ID=$(status | sed -E 's/environment=([^ ]+).*/\1/')
+  env -i HOME="$HOME" PATH=/usr/bin:/bin CYRUS_DEVICE_HOME="$BASE" CYRUS_DEVICE_LOG_DIR="$LOGS" CYRUS_DEVICE_TEST_LINK_KEY=cysk_synthetic_good "$HOST" --headless >/dev/null 2>&1 & HP=$!; PIDS+=($HP)
+  wait_log "$ID" "\] link outcome" >/dev/null; kill -TERM $HP; sleep 2
+  say_id="$(status | grep '^identity:' || echo 'identity: (none)')"
+  echo "$1 contract -> $say_id"
+done

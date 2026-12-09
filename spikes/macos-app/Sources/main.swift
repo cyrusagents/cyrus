@@ -588,6 +588,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	let detailLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 	let loginItem = NSMenuItem(title: "Launch Cyrus at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
 	let environmentMenu = NSMenu(title: "Hosted Environment")
+	/// Disabled informational lines (identity, environment) under the status.
+	var infoItems: [NSMenuItem] = []
 	var launchedAtLogin = false
 	lazy var linkModel = LinkModel(
 		phase: RuntimeSupervisor.isLinked ? .linked(justNow: false) : .form,
@@ -776,12 +778,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 	func render(_ state: RuntimeSupervisor.State) {
 		let summary = RuntimeSummary(state, linked: RuntimeSupervisor.isLinked)
-		let badge = HostedEnvironment.current.badge
-		statusLine.title = badge.map { "\(summary.title) — \($0)" } ?? summary.title
+		statusLine.title = summary.title
+		refreshIdentity()
 		detailLine.title = summary.detail ?? ""
 		detailLine.isHidden = summary.detail == nil
 		statusItem?.button?.appearsDisabled = !summary.isHealthy
 		linkModel.runtime = summary
+	}
+
+	/// Identity and environment as separate disabled menu lines, plus the
+	/// window's identity rows. Read from the selected environment's pairing.
+	func refreshIdentity() {
+		let identity = RuntimeSupervisor.isLinked ? LinkIdentity.load(home: RuntimeLayout.cyrusHome) ?? LinkIdentity() : nil
+		linkModel.identity = identity
+		guard let menu = statusItem?.menu else { return }
+		infoItems.forEach { menu.removeItem($0) }
+		var lines: [String] = []
+		if let identity {
+			lines.append(identity.kindLabel ?? "Link type not reported")
+			if let team = identity.teamName { lines.append("Team: \(team)") }
+			if let owner = identity.ownerName { lines.append("Owner: \(owner)") }
+		}
+		if let badge = HostedEnvironment.current.badge {
+			lines.append("Environment: \(badge.title)")
+			lines.append(badge.detail)
+		}
+		infoItems = lines.map { title in
+			let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+			item.isEnabled = false
+			return item
+		}
+		if !infoItems.isEmpty { infoItems.insert(.separator(), at: 0) }
+		let start = (menu.items.firstIndex(of: detailLine) ?? 1) + 1
+		for (offset, item) in infoItems.enumerated() { menu.insertItem(item, at: start + offset) }
 	}
 
 	func refreshLoginItem() {
@@ -853,6 +882,9 @@ if args.contains("--runtime-agent") || args.contains("--legacy-runtime-agent") {
 } else if args.contains("--environment-status") {
 	let env = HostedEnvironment.current
 	print("environment=\(env.id) url=\(env.appURL.absoluteString) home=\(env.cyrusHome) linked=\(RuntimeSupervisor.isLinked) paired=\(env.pairedURL ?? "-") mismatch=\(env.pairingMismatch ?? "none")")
+	if let id = LinkIdentity.load(home: env.cyrusHome) {
+		print("identity: kind=\(id.kind ?? "not-reported") team=\(id.teamName ?? "-") owner=\(id.ownerName ?? "-") device=\(id.deviceName ?? "-")")
+	}
 } else if args.contains("--duplicate-check") {
 	print(DuplicateGuard.conflict(home: RuntimeLayout.cyrusHome) ?? "no conflict")
 	for r in DuplicateGuard.otherRuntimes(excluding: []) { print("other: pid=\(r.pid) \(r.summary) home=\(r.home)") }

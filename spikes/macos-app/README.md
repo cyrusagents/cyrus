@@ -325,6 +325,66 @@ How the selection behaves:
 - **Not isolated:** the user's Claude Code login, which is their own account,
   not Cyrus device identity.
 
+## Linked identity: kind, team, owner (Connor's direction)
+
+Hosted already has separate entry points for a **Personal device** and the
+team's **Shared machine** (Hosted's own labels), so the app adds no choice of
+its own. After linking, the window shows one fact per line (Type, Team,
+Owner, Device), and the menu shows separate disabled lines ("Personal
+device", "Team: …", "Owner: …", "Environment: Staging", host). There are no
+dot-separated labels; the environment badge is two lines too.
+
+**Source of truth:** only the pairing response. `cyrus auth` validates it and
+stores it in `<home>/pairing.json` (mode 600, no secrets). Nothing is inferred
+from the URL, the key format or where it was copied. A field Hosted didn't
+report shows as "Not reported by Cyrus".
+
+**Gap in today's contract** (Hosted `main` @ `acccf9c57`, read in
+`app/api/config/route.ts` and `lib/devices/pairing.ts`):
+
+| Path | Returns today | Missing |
+| --- | --- | --- |
+| Device code (`exchangeDeviceCode` → `claim_device`; either kind) | `teamId, deviceId, apiKey, cloudflareToken, serverPort` | kind, device name, owner, team name |
+| Legacy team auth key | `teamId, cloudflareToken, apiKey` | kind (always shared), team name |
+
+The data exists, securely sourced. `devices.kind` is `'shared' | 'personal'`,
+and a check constraint ties `owner_user_id` to personal devices.
+`devices.name`, `users.full_name` and `teams.name` hold the rest.
+
+**Smallest compatible change (proposed; not implemented, since Hosted is
+read-only for this spike):** add optional fields to the success `config`.
+Older CLIs ignore unknown keys, and nothing becomes required.
+
+```ts
+// lib/devices/pairing.ts, exchangeDeviceCode: select kind/name/owner too
+db.from("devices").select("team_id, kind, name, owner_user_id").eq("id", deviceId)…
+// plus: teams.name for team_id, users.full_name for owner_user_id (personal only)
+return {
+  teamId, deviceId, apiKey, cloudflareToken, serverPort: 3456,
+  device: { kind: device.kind, name: device.name,
+            ownerName: device.kind === "personal" ? owner?.full_name ?? null : null },
+  team: { name: team?.name ?? null },
+};
+// app/api/config/route.ts, legacy team path (already selects team.name):
+config: { teamId, cloudflareToken, apiKey,
+          device: { kind: "shared", name: sharedDevice?.name ?? "Shared machine" },
+          team: { name: team.name } }
+```
+
+The CLI and app already consume this. Verified in isolation through the real
+link path against a loopback stub (`tests/environment-acceptance.sh` §9):
+
+| Stub response | Result |
+| --- | --- |
+| Today's shape | `kind=not-reported` |
+| Proposed fields | `kind=personal team=Fixture Team owner=Fixture Owner device=Fixture Mac` |
+
+**Showing the kind *before* linking** would need a non-claiming lookup, for
+example `GET /api/config/describe` returning `{ kind, teamName }` for a valid
+key. That is a separate, optional change. The app shows the kind immediately
+after linking, so I don't recommend it unless a pre-confirmation step is
+wanted.
+
 ## Testing on an account that already runs production (Connor's decision)
 
 The independent reviewer will test a production-style build against

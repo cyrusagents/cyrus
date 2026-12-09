@@ -34,6 +34,16 @@ export interface ConfigApiResponse {
 		apiKey: string;
 		/** Optional hosted-managed listener port; absent preserves legacy behavior. */
 		serverPort?: number;
+		/**
+		 * Optional identity of what was linked (proposed additive fields; older
+		 * Hosted versions omit them and older CLIs ignore them).
+		 */
+		device?: {
+			kind?: "personal" | "shared";
+			name?: string;
+			ownerName?: string | null;
+		};
+		team?: { name?: string };
 	};
 	error?: string;
 }

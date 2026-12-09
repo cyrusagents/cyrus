@@ -17,6 +17,46 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
+// MARK: - Environment badge and pairing identity
+
+struct EnvironmentBadge: Equatable {
+	let title: String   // "Staging"
+	let detail: String  // "staging.app.atcyrus.com"
+}
+
+/// What this Mac is linked as, exactly as Hosted reported it at pairing
+/// (`<home>/pairing.json`, written by `cyrus auth`). Never inferred: when
+/// Hosted didn't report a field it stays nil and the UI says so.
+struct LinkIdentity: Equatable {
+	var kind: String?
+	var deviceName: String?
+	var ownerName: String?
+	var teamName: String?
+
+	var kindLabel: String? {
+		switch kind {
+		case "personal": return "Personal device"
+		case "shared": return "Shared machine"
+		default: return nil
+		}
+	}
+
+	static func load(home: String) -> LinkIdentity? {
+		let url = URL(fileURLWithPath: home).appendingPathComponent("pairing.json")
+		guard let data = try? Data(contentsOf: url),
+			let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+		func text(_ key: String) -> String? {
+			(json[key] as? String).flatMap { $0.isEmpty ? nil : $0 }
+		}
+		let kind = text("kind")
+		return LinkIdentity(
+			kind: kind == "personal" || kind == "shared" ? kind : nil,
+			deviceName: text("deviceName"),
+			ownerName: kind == "personal" ? text("ownerName") : nil,
+			teamName: text("teamName"))
+	}
+}
+
 // MARK: - Runtime status shown in the menu and the window
 
 /// One truthful description of the runtime, derived from supervisor state.
@@ -199,8 +239,10 @@ final class LinkModel: ObservableObject {
 	@Published var launchAtLogin: SMAppService.Status = .notRegistered
 	/// macOS is not showing the menu-bar item; the window is the fallback.
 	@Published var menuBarHidden = false
-	/// "Staging · staging.app.atcyrus.com" when not on production.
-	@Published var environmentBadge: String?
+	/// Non-production Hosted environment, shown as two lines.
+	@Published var environmentBadge: EnvironmentBadge?
+	/// What this Mac is linked as (from the pairing response); nil if unlinked.
+	@Published var identity: LinkIdentity?
 	var onRestart: (() -> Void)?
 	var onQuit: (() -> Void)?
 	var onToggleLaunchAtLogin: (() -> Void)?
@@ -310,18 +352,23 @@ struct LinkRootView: View {
 				content.transition(.opacity)
 			}
 		}
-		.frame(width: 380, height: 500)
+		.frame(width: 380, height: 560)
 		.overlay(alignment: .top) {
 			if let badge = model.environmentBadge, model.splashDone {
-				Text(badge)
-					.font(.system(size: 11, weight: .semibold))
-					.foregroundStyle(.orange)
-					.lineLimit(1)
-					.truncationMode(.middle)
-					.padding(.horizontal, 10).padding(.vertical, 4)
-					.background(Capsule().fill(Color.orange.opacity(0.12)))
-					.padding(.top, 34)
-					.accessibilityLabel("Non-production Hosted environment: \(badge)")
+				VStack(spacing: 1) {
+					Text(badge.title)
+						.font(.system(size: 11, weight: .semibold))
+					Text(badge.detail)
+						.font(.system(size: 10))
+						.lineLimit(1)
+						.truncationMode(.middle)
+				}
+				.foregroundStyle(.orange)
+				.padding(.horizontal, 12).padding(.vertical, 4)
+				.background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.orange.opacity(0.12)))
+				.padding(.top, 30)
+				.accessibilityElement(children: .combine)
+				.accessibilityLabel("Non-production Hosted environment: \(badge.title), \(badge.detail)")
 			}
 		}
 		.background(Color(nsColor: .windowBackgroundColor))
@@ -468,6 +515,9 @@ struct LinkedView: View {
 				.lineSpacing(2)
 				.padding(.bottom, 20)
 
+			IdentityRows(identity: model.identity)
+				.padding(.bottom, 12)
+
 			RuntimeStatusRow(model: model)
 				.padding(.bottom, 12)
 
@@ -491,6 +541,42 @@ struct LinkedView: View {
 			withAnimation(model.reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 1)) {
 				appeared = true
 			}
+		}
+	}
+}
+
+/// What this Mac is linked as, one fact per line.
+struct IdentityRows: View {
+	let identity: LinkIdentity?
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			row("Type", identity?.kindLabel, missing: "Not reported by Cyrus")
+			if let team = identity?.teamName { row("Team", team) }
+			if let owner = identity?.ownerName { row("Owner", owner) }
+			if let device = identity?.deviceName, device != identity?.kindLabel { row("Device", device) }
+		}
+		.padding(12)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.background(
+			RoundedRectangle(cornerRadius: 8, style: .continuous)
+				.fill(Color.primary.opacity(0.04))
+		)
+	}
+
+	@ViewBuilder
+	private func row(_ label: String, _ value: String?, missing: String = "") -> some View {
+		HStack(alignment: .firstTextBaseline, spacing: 12) {
+			Text(label)
+				.font(.system(size: 12))
+				.foregroundStyle(.secondary)
+				.frame(width: 52, alignment: .leading)
+			Text(value ?? missing)
+				.font(.system(size: 13, weight: value == nil ? .regular : .medium))
+				.foregroundStyle(value == nil ? .secondary : .primary)
+				.lineLimit(1)
+				.truncationMode(.tail)
+			Spacer(minLength: 0)
 		}
 	}
 }
@@ -608,7 +694,7 @@ final class LinkWindowController: NSObject, NSWindowDelegate {
 
 	static func makeWindow(rootView: some View) -> NSWindow {
 		let window = NSWindow(
-			contentRect: NSRect(x: 0, y: 0, width: 380, height: 500),
+			contentRect: NSRect(x: 0, y: 0, width: 380, height: 560),
 			styleMask: [.titled, .closable, .fullSizeContentView],
 			backing: .buffered, defer: false)
 		window.titlebarAppearsTransparent = true
@@ -694,10 +780,12 @@ enum StateRenderer {
 			state("4-error") { $0.authKey = "cysk_expired_example"; $0.error = LinkModel.friendly("Invalid auth key") }
 			state("5-linked-starting") {
 				$0.phase = .linked(justNow: true)
+				$0.identity = LinkIdentity(kind: "personal", deviceName: "Fixture Mac", ownerName: "Fixture Owner", teamName: "Fixture Team")
 				$0.runtime = RuntimeSummary(.starting(pid: 1), linked: true)
 			}
 			state("6-linked-running") {
 				$0.phase = .linked(justNow: true)
+				$0.identity = LinkIdentity(kind: "shared", deviceName: "Shared machine", teamName: "Fixture Team")
 				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
 				$0.launchAtLogin = .enabled
 			}
@@ -716,8 +804,14 @@ enum StateRenderer {
 			state("11-staging-form") {
 				$0.environmentBadge = HostedEnvironment.staging.badge
 			}
+			state("13-linked-kind-not-reported") {
+				$0.phase = .linked(justNow: false)
+				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
+				$0.identity = LinkIdentity()
+			}
 			state("12-preview-linked") {
 				$0.phase = .linked(justNow: true)
+				$0.identity = LinkIdentity(kind: "personal", ownerName: "Fixture Owner", teamName: "Fixture Team")
 				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
 				$0.environmentBadge = HostedEnvironment.custom(URL(string: "https://cyrus-preview-my-branch.vercel.app")!).badge
 			}

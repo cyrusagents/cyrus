@@ -181,5 +181,50 @@ describe("auth --no-start", () => {
 		expect(readFileSync(join(home, ".env"), "utf8")).toContain(
 			"CLOUDFLARE_TOKEN=fixture-tunnel",
 		);
+		// Today's Hosted reports no kind: it is recorded as unknown, not guessed.
+		expect(
+			JSON.parse(readFileSync(join(home, "pairing.json"), "utf8")),
+		).toMatchObject({ kind: null, teamName: null });
+		expect(statSync(join(home, "pairing.json")).mode & 0o777).toBe(0o600);
+	});
+
+	it("records the kind and identity Hosted reports", async () => {
+		const home = mkdtempSync(join(tmpdir(), "cyrus-auth-identity-"));
+		homes.push(home);
+		for (const name of ["CLOUDFLARE_TOKEN", "CYRUS_API_KEY", "CYRUS_APP_URL"])
+			vi.stubEnv(name, undefined);
+		getConfig.mockResolvedValue({
+			success: true,
+			config: {
+				cloudflareToken: "fixture-tunnel",
+				apiKey: "fixture-api",
+				teamId: "team-fixture",
+				deviceId: "device-fixture",
+				device: {
+					kind: "personal",
+					name: "Fixture Mac",
+					ownerName: "Fixture Owner",
+				},
+				team: { name: "Fixture Team" },
+			},
+		});
+		vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const app = {
+			cyrusHome: home,
+			runtimeState: new RuntimeState(home),
+			logger: { success: vi.fn(), error: vi.fn(), divider: vi.fn() },
+		} as unknown as Application;
+		await new AuthCommand(app).execute(["fixture-auth", "--no-start"]);
+		expect(
+			JSON.parse(readFileSync(join(home, "pairing.json"), "utf8")),
+		).toMatchObject({
+			kind: "personal",
+			deviceName: "Fixture Mac",
+			ownerName: "Fixture Owner",
+			teamName: "Fixture Team",
+			teamId: "team-fixture",
+			deviceId: "device-fixture",
+		});
 	});
 });
