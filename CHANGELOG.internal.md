@@ -6,6 +6,11 @@ This changelog documents internal development changes, refactors, tooling update
 
 ### Added
 
+- macOS spike follow-ups:
+  - The runtime writes a readiness and lock record (`<home>/runtime.json`).
+  - A scoped Git credential mode (`CYRUS_GIT_CREDENTIAL_HELPER=scoped`) uses a private `cyrus __git-credential` subcommand through `GIT_CONFIG_*` env, which needs no Node and never touches the global git config. A TypeScript port of the managed-auth policy is checked against the `.cjs` helper by a parity test.
+  - The macOS host adds truthful runtime states, a duplicate-connector guard, Launch Cyrus at Login (`SMAppService.mainApp`) with legacy launch-agent migration, a hidden-menu-bar fallback, and a per-environment Hosted selector (production, staging, or a custom preview URL).
+  ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1651](https://github.com/cyrusagents/cyrus/pull/1651))
 - macOS app packaging spike: a Bun-compiled Cyrus runtime with a minimal Swift supervisor, build scripts and a findings report in `spikes/macos-app/`. Adds the opt-in overrides needed by compiled binaries: `CYRUS_BUILD_VERSION`, `CYRUS_RUNTIME_ASSETS_DIR` (edge-worker prompts and bundled skills) and `CYRUS_CLAUDE_CODE_EXECUTABLE` (Claude runner and session warm-up). ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1651](https://github.com/cyrusagents/cyrus/pull/1651))
 
 ## [0.2.86] - 2026-11-25

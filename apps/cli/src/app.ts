@@ -10,11 +10,18 @@ import dotenv from "dotenv";
 import { Application } from "./Application.js";
 import { AuthCommand } from "./commands/AuthCommand.js";
 import { CheckTokensCommand } from "./commands/CheckTokensCommand.js";
+import { runGitCredentialHelper } from "./commands/GitCredentialHelper.js";
 import { RefreshTokenCommand } from "./commands/RefreshTokenCommand.js";
 import { SelfAddRepoCommand } from "./commands/SelfAddRepoCommand.js";
 import { SelfAuthCommand } from "./commands/SelfAuthCommand.js";
 import { StartCommand } from "./commands/StartCommand.js";
 import { createErrorReporter } from "./services/createErrorReporter.js";
+
+// Private Git credential helper entry point. Dispatch before env preload,
+// Sentry and commander so Git sees nothing but credential protocol output.
+if (process.argv[2] === "__git-credential") {
+	process.exit(runGitCredentialHelper(process.argv.slice(3)));
+}
 
 // Get the directory of the current module for reading package.json
 const __filename = fileURLToPath(import.meta.url);
@@ -79,9 +86,15 @@ program
 
 // Auth command
 program
-	.command("auth <auth-key>")
-	.description("Authenticate with Cyrus using auth key")
-	.action(async (authKey: string) => {
+	.command("auth [auth-key]")
+	.description(
+		"Authenticate with Cyrus using auth key (or CYRUS_AUTH_KEY, which keeps it out of the process list)",
+	)
+	.option(
+		"--no-start",
+		"Save the pairing and exit without starting Cyrus (for supervisors that start it themselves)",
+	)
+	.action(async (authKey: string | undefined, cmdOpts: { start: boolean }) => {
 		const opts = program.opts();
 		const app = new Application(
 			opts.cyrusHome,
@@ -89,7 +102,10 @@ program
 			packageJson.version,
 			errorReporter,
 		);
-		await new AuthCommand(app).execute([authKey]);
+		const key = authKey ?? process.env.CYRUS_AUTH_KEY ?? "";
+		await new AuthCommand(app).execute(
+			cmdOpts.start ? [key] : [key, "--no-start"],
+		);
 	});
 
 // Check tokens command

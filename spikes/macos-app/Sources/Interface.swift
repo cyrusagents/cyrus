@@ -14,7 +14,47 @@
 // animation and the offscreen frame renders use the same values.
 
 import AppKit
+import ServiceManagement
 import SwiftUI
+
+// MARK: - Runtime status shown in the menu and the window
+
+/// One truthful description of the runtime, derived from supervisor state.
+/// Pairing ("This Mac is linked") is separate and never implies running.
+struct RuntimeSummary: Equatable {
+	enum Tone: Equatable { case healthy, working, warning, error, idle }
+	var title: String
+	var detail: String?
+	var tone: Tone
+	var isHealthy: Bool { tone == .healthy }
+
+	init(title: String, detail: String? = nil, tone: Tone) {
+		self.title = title; self.detail = detail; self.tone = tone
+	}
+
+	init(_ state: RuntimeSupervisor.State, linked: Bool) {
+		switch state {
+		case .stopped:
+			self.init(title: linked ? "Cyrus is stopped" : "Not linked", tone: .idle)
+		case .starting:
+			self.init(title: "Cyrus is starting…", tone: .working)
+		case .ready:
+			self.init(title: "Cyrus is running", tone: .healthy)
+		case .restarting(let attempt, let reason):
+			self.init(title: "Restarting (attempt \(attempt))", detail: Self.plain(reason), tone: .warning)
+		case .blocked(let reason):
+			self.init(title: "Cyrus didn’t start", detail: reason, tone: .error)
+		case .failed(let reason):
+			self.init(title: "Stopped after repeated errors", detail: Self.plain(reason), tone: .error)
+		}
+	}
+
+	/// Plain-language reason; the raw runtime error stays in the log.
+	static func plain(_ reason: String) -> String {
+		if reason.contains("Cloudflare tunnel") { return "Couldn’t open the connection to Cyrus. Check the log for details." }
+		return reason
+	}
+}
 
 // MARK: - Cyrus mark (packages/design-system/src/assets/cyrus-mark.svg in cyrus-hosted)
 
@@ -155,6 +195,17 @@ final class LinkModel: ObservableObject {
 	var isStaticRender = false
 	var onLink: ((String) -> Void)?
 	var onClose: (() -> Void)?
+	@Published var runtime = RuntimeSummary(title: "Not linked", tone: .idle)
+	@Published var launchAtLogin: SMAppService.Status = .notRegistered
+	/// macOS is not showing the menu-bar item; the window is the fallback.
+	@Published var menuBarHidden = false
+	/// "Staging · staging.app.atcyrus.com" when not on production.
+	@Published var environmentBadge: String?
+	var onRestart: (() -> Void)?
+	var onQuit: (() -> Void)?
+	var onToggleLaunchAtLogin: (() -> Void)?
+	var onOpenMenuBarSettings: (() -> Void)?
+	var onOpenLog: (() -> Void)?
 
 	init(phase: Phase, showSplash: Bool, reduceMotion: Bool) {
 		self.phase = phase
@@ -259,7 +310,20 @@ struct LinkRootView: View {
 				content.transition(.opacity)
 			}
 		}
-		.frame(width: 380, height: 420)
+		.frame(width: 380, height: 500)
+		.overlay(alignment: .top) {
+			if let badge = model.environmentBadge, model.splashDone {
+				Text(badge)
+					.font(.system(size: 11, weight: .semibold))
+					.foregroundStyle(.orange)
+					.lineLimit(1)
+					.truncationMode(.middle)
+					.padding(.horizontal, 10).padding(.vertical, 4)
+					.background(Capsule().fill(Color.orange.opacity(0.12)))
+					.padding(.top, 34)
+					.accessibilityLabel("Non-production Hosted environment: \(badge)")
+			}
+		}
 		.background(Color(nsColor: .windowBackgroundColor))
 		.contentShape(Rectangle())
 		.onTapGesture { model.skipSplash() }
@@ -366,9 +430,10 @@ struct FormView: View {
 		return focused ? Color.primary.opacity(0.35) : Color.primary.opacity(0.12)
 	}
 
+	/// The selected Hosted environment's Devices page (never production by
+	/// default when staging or a preview is selected).
 	private var devicesURL: URL {
-		let base = ProcessInfo.processInfo.environment["CYRUS_APP_URL"] ?? "https://app.atcyrus.com"
-		return URL(string: "\(base)/devices")!
+		HostedEnvironment.current.appURL.appendingPathComponent("devices")
 	}
 }
 
@@ -396,16 +461,30 @@ struct LinkedView: View {
 				.padding(.bottom, 6)
 			Text(justNow
 				? "You can close this window.\nRuntime status lives in the menu bar."
-				: "Runtime status and controls\nlive in the menu bar.")
+				: "Runtime status and controls\nalso live in the menu bar.")
 				.font(.system(size: 13))
 				.foregroundStyle(.secondary)
 				.multilineTextAlignment(.center)
 				.lineSpacing(2)
-				.padding(.bottom, 28)
+				.padding(.bottom, 20)
+
+			RuntimeStatusRow(model: model)
+				.padding(.bottom, 12)
+
+			if model.menuBarHidden {
+				MenuBarHiddenBanner(model: model)
+					.padding(.bottom, 12)
+			}
 
 			Button("Done") { model.onClose?() }
 				.buttonStyle(PrimaryButtonStyle())
 				.keyboardShortcut(.defaultAction)
+				.padding(.bottom, 10)
+
+			Button("Quit Cyrus") { model.onQuit?() }
+				.buttonStyle(.plain)
+				.font(.system(size: 12))
+				.foregroundStyle(.secondary)
 		}
 		.padding(.horizontal, 44)
 		.onAppear {
@@ -413,6 +492,101 @@ struct LinkedView: View {
 				appeared = true
 			}
 		}
+	}
+}
+
+/// Live runtime status plus Launch at Login, so the window alone can operate
+/// Cyrus when the menu-bar item is unavailable.
+struct RuntimeStatusRow: View {
+	@ObservedObject var model: LinkModel
+
+	private var dotColor: Color {
+		switch model.runtime.tone {
+		case .healthy: return .cyrusSuccess
+		case .warning: return .orange
+		case .error: return .cyrusError
+		case .working, .idle: return .secondary
+		}
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 10) {
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				if model.runtime.tone == .working {
+					ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 8, height: 8)
+				} else {
+					Circle().fill(dotColor).frame(width: 8, height: 8)
+				}
+				VStack(alignment: .leading, spacing: 2) {
+					Text(model.runtime.title)
+						.font(.system(size: 13, weight: .medium))
+						.fixedSize(horizontal: false, vertical: true)
+					if let detail = model.runtime.detail {
+						Text(detail)
+							.font(.system(size: 11))
+							.foregroundStyle(.secondary)
+							.fixedSize(horizontal: false, vertical: true)
+					}
+				}
+				Spacer(minLength: 0)
+				if model.runtime.tone == .error || model.runtime.tone == .warning {
+					Button("Log") { model.onOpenLog?() }.buttonStyle(.link).font(.system(size: 11))
+					Button("Retry") { model.onRestart?() }.buttonStyle(.link).font(.system(size: 11))
+				}
+			}
+			Divider()
+			Toggle(isOn: Binding(
+				get: { model.launchAtLogin == .enabled || model.launchAtLogin == .requiresApproval },
+				set: { _ in model.onToggleLaunchAtLogin?() }
+			)) {
+				VStack(alignment: .leading, spacing: 2) {
+					Text("Launch Cyrus at Login").font(.system(size: 12))
+					if model.launchAtLogin == .requiresApproval {
+						Text("Approve it in System Settings › Login Items.")
+							.font(.system(size: 11))
+							.foregroundStyle(.secondary)
+							.fixedSize(horizontal: false, vertical: true)
+					}
+				}
+			}
+			.toggleStyle(.checkbox)
+		}
+		.padding(12)
+		.background(
+			RoundedRectangle(cornerRadius: 8, style: .continuous)
+				.fill(Color.primary.opacity(0.04))
+		)
+		.animation(.strongEaseOut(0.2), value: model.runtime)
+	}
+}
+
+/// Shown when macOS is not displaying the menu-bar item.
+struct MenuBarHiddenBanner: View {
+	@ObservedObject var model: LinkModel
+
+	var body: some View {
+		HStack(alignment: .top, spacing: 8) {
+			Image(systemName: "menubar.rectangle")
+				.font(.system(size: 13))
+				.foregroundStyle(.secondary)
+			VStack(alignment: .leading, spacing: 4) {
+				Text("macOS is hiding the menu bar icon.")
+					.font(.system(size: 12, weight: .medium))
+				Text("Allow Cyrus in Menu Bar settings. Reopen Cyrus any time to get back here.")
+					.font(.system(size: 11))
+					.foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
+				Button("Open Menu Bar Settings") { model.onOpenMenuBarSettings?() }
+					.buttonStyle(.link)
+					.font(.system(size: 11))
+			}
+			Spacer(minLength: 0)
+		}
+		.padding(12)
+		.background(
+			RoundedRectangle(cornerRadius: 8, style: .continuous)
+				.strokeBorder(Color.orange.opacity(0.5), lineWidth: 1)
+		)
 	}
 }
 
@@ -432,7 +606,7 @@ final class LinkWindowController: NSObject, NSWindowDelegate {
 
 	static func makeWindow(rootView: some View) -> NSWindow {
 		let window = NSWindow(
-			contentRect: NSRect(x: 0, y: 0, width: 380, height: 420),
+			contentRect: NSRect(x: 0, y: 0, width: 380, height: 500),
 			styleMask: [.titled, .closable, .fullSizeContentView],
 			backing: .buffered, defer: false)
 		window.titlebarAppearsTransparent = true
@@ -514,8 +688,41 @@ enum StateRenderer {
 			state("2-form-filled") { $0.authKey = "cysk_4f9c2e81b7d0a6e3" }
 			state("3-linking") { $0.authKey = "cysk_4f9c2e81b7d0a6e3"; $0.phase = .linking }
 			state("4-error") { $0.authKey = "cysk_expired_example"; $0.error = LinkModel.friendly("Invalid auth key") }
-			state("5-linked") { $0.phase = .linked(justNow: true) }
-			state("6-reopened") { $0.phase = .linked(justNow: false) }
+			state("5-linked-starting") {
+				$0.phase = .linked(justNow: true)
+				$0.runtime = RuntimeSummary(.starting(pid: 1), linked: true)
+			}
+			state("6-linked-running") {
+				$0.phase = .linked(justNow: true)
+				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
+				$0.launchAtLogin = .enabled
+			}
+			state("7-restarting") {
+				$0.phase = .linked(justNow: false)
+				$0.runtime = RuntimeSummary(.restarting(attempt: 2, reason: "Cloudflare tunnel failed to start: Tunnel process exited with code 255"), linked: true)
+			}
+			state("8-blocked-duplicate") {
+				$0.phase = .linked(justNow: false)
+				$0.runtime = RuntimeSummary(.blocked("This team’s connection is already running in Cyrus from Terminal (npm) (pid 4242). Stop it first."), linked: true)
+			}
+			state("9-failed") {
+				$0.phase = .linked(justNow: false)
+				$0.runtime = RuntimeSummary(.failed("Cloudflare tunnel failed to start: Tunnel process exited with code 255"), linked: true)
+			}
+			state("11-staging-form") {
+				$0.environmentBadge = HostedEnvironment.staging.badge
+			}
+			state("12-preview-linked") {
+				$0.phase = .linked(justNow: true)
+				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
+				$0.environmentBadge = HostedEnvironment.custom(URL(string: "https://cyrus-preview-my-branch.vercel.app")!).badge
+			}
+			state("10-menubar-hidden") {
+				$0.phase = .linked(justNow: false)
+				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
+				$0.menuBarHidden = true
+				$0.launchAtLogin = .requiresApproval
+			}
 
 			// Splash frame strips, sampled from the live timing function.
 			for reduce in [false, true] {

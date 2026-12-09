@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { CloudflareTunnelClient } from "cyrus-cloudflare-tunnel-client";
 import { createLogger, type ILogger } from "cyrus-core";
@@ -135,6 +136,13 @@ export class SharedApplicationServer {
 				host: this.host,
 			});
 
+			// Fail closed on a partial bind. For "localhost" Fastify binds every
+			// resolved loopback address but tolerates failures on all but one, so
+			// if another process holds 127.0.0.1:PORT we can end up on ::1 only.
+			// The tunnel forwards to "localhost:PORT" and could then reach that
+			// other process. Verify before any tunnel starts.
+			await this.assertFullyBound();
+
 			this.isListening = true;
 			this.logger.info(
 				`Shared application server listening on http://${this.host}:${this.port}`,
@@ -148,6 +156,26 @@ export class SharedApplicationServer {
 			this.isListening = false;
 			throw error;
 		}
+	}
+
+	/**
+	 * Every address `host` resolves to must be bound by us. On a partial bind,
+	 * close the server and throw a `PortInUseError`.
+	 */
+	private async assertFullyBound(): Promise<void> {
+		if (this.port === 0) return;
+		let expected: string[];
+		try {
+			expected = (await lookup(this.host, { all: true })).map((a) => a.address);
+		} catch {
+			return; // Unresolvable host already failed listen(); nothing to verify.
+		}
+		const bound = new Set(this.app!.addresses().map((a) => a.address));
+		const missing = expected.filter((address) => !bound.has(address));
+		if (missing.length === 0) return;
+		await this.app!.close();
+		this.app = null;
+		throw new PortInUseError(this.port, missing);
 	}
 
 	/**
@@ -448,5 +476,22 @@ export class SharedApplicationServer {
 		);
 
 		return { promise, url };
+	}
+}
+
+/**
+ * The server port (or one of the addresses `localhost` resolves to) is held by
+ * another process. Thrown before any tunnel starts.
+ */
+export class PortInUseError extends Error {
+	readonly code = "EADDRINUSE";
+	constructor(
+		readonly port: number,
+		readonly addresses: string[],
+	) {
+		super(
+			`Port ${port} is already in use on ${addresses.join(", ")}. Quit the app using it, or set CYRUS_SERVER_PORT to a free port.`,
+		);
+		this.name = "PortInUseError";
 	}
 }

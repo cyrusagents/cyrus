@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Inert legacy definition. The prototype registered this as a standalone
+  runtime launch agent; the app now owns the runtime (Launch Cyrus at Login via
+  SMAppService.mainApp). It stays in the bundle only so the app can find and
+  unregister an old registration on upgrade. If launchd ever runs it, the
+  binary exits immediately with status 0 and nothing restarts it.
+-->
 <plist version="1.0"><dict>
 	<key>Label</key><string>com.atcyrus.device.runtime</string>
 	<key>BundleProgram</key><string>Contents/MacOS/CyrusDevice</string>
-	<key>ProgramArguments</key><array><string>CyrusDevice</string><string>--runtime-agent</string></array>
-	<key>RunAtLoad</key><true/>
-	<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-	<key>ThrottleInterval</key><integer>10</integer>
-	<key>ProcessType</key><string>Background</string>
+	<key>ProgramArguments</key><array><string>CyrusDevice</string><string>--legacy-runtime-agent</string></array>
+	<key>RunAtLoad</key><false/>
+	<key>KeepAlive</key><false/>
 	<key>AssociatedBundleIdentifiers</key><string>com.atcyrus.device</string>
 </dict></plist>

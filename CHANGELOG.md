@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - `cyrus start` now exits with a non-zero code when startup fails (for example, when the Cloudflare tunnel cannot connect), so pm2, systemd and launchd restart it instead of treating the failure as a clean exit. ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1651](https://github.com/cyrusagents/cyrus/pull/1651))
+- Cyrus no longer starts its Cloudflare tunnel when its port is only partly free (another app holding `127.0.0.1` or `::1` on the same port). It now stops before connecting, with "Port N is already in use…", and exits with code 73. ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1651](https://github.com/cyrusagents/cyrus/pull/1651))
+- Two Cyrus processes can no longer run on the same Cyrus home at once (which split webhook traffic between two connectors). A second `cyrus start` or `cyrus auth` exits with code 75 and names the running one. ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1651](https://github.com/cyrusagents/cyrus/pull/1651))
+
+### Added
+
+- `cyrus auth --no-start` saves a device pairing without starting Cyrus, and `cyrus auth` can read the key from `CYRUS_AUTH_KEY` so it never appears in the process list. ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1651](https://github.com/cyrusagents/cyrus/pull/1651))
 
 ### Security
 

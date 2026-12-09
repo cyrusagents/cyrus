@@ -8,6 +8,7 @@ import {
 import { arch, cpus, hostname, platform, release, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
+import { EXIT_ALREADY_RUNNING } from "../services/RuntimeState.js";
 import { BaseCommand } from "./ICommand.js";
 
 /**
@@ -27,6 +28,16 @@ export class AuthCommand extends BaseCommand {
 			console.log("\nUsage: cyrus auth <auth-key>");
 			console.log(`\nGet your auth key from: ${getCyrusAppUrl()}/devices`);
 			process.exit(1);
+		}
+
+		// Refuse before touching credentials: rewriting .env under a live
+		// runtime would swap its pairing while it keeps its tunnel connected.
+		const holder = this.app.runtimeState.readLiveHolder();
+		if (holder) {
+			this.logError(
+				`Cyrus is already running for ${this.app.cyrusHome} (pid ${holder.pid}). Stop it before linking again.`,
+			);
+			process.exit(EXIT_ALREADY_RUNNING);
 		}
 
 		console.log("\n🔑 Authenticating with Cyrus...");
@@ -100,6 +111,14 @@ ${configResponse.config!.serverPort === undefined ? "" : `CYRUS_SERVER_PORT=${co
 			}
 			const dotenv = await import("dotenv");
 			dotenv.config({ path: envPath, override: true });
+
+			if (args.includes("--no-start")) {
+				// The supervisor (macOS app) checks for duplicate connectors and
+				// starts the runtime itself, so no tunnel connects from here.
+				this.logSuccess("Pairing saved; not starting (--no-start).");
+				process.exit(0);
+				return;
+			}
 
 			console.log("\n✨ Setup complete! Starting Cyrus...");
 			this.logDivider();

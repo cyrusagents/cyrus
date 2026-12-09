@@ -7,11 +7,13 @@ make personal-device setup substantially simpler?
 runtime, and `cyrus auth` linking, tunnels, config pushes, and Claude Code
 sessions all work from it after **four small runtime changes**. However:
 
-- Claude-only devices are close to Node-free.
-- Codex, Cursor, Gemini, Plane and GitHub credential helpers are **not**
-  Node-free yet.
-- The background-ownership model (`SMAppService` launch agent versus a
-  Swift-owned child) still has to be validated in a real GUI login session.
+- Claude-only devices are close to Node-free. Git authentication is now
+  Node-free too (the binary's own `__git-credential`), scoped to Git that
+  Cyrus launches.
+- Codex, Cursor, Gemini, Plane and the `gh` resolver are **not** Node-free yet.
+- Lifecycle is decided: the menu-bar app owns one runtime, and Launch Cyrus at
+  Login uses `SMAppService.mainApp`. Its actual sign-in behavior still needs
+  a real GUI login session to verify.
 
 This folder is a disposable proof of concept. It is not a shippable app and
 does not support any distribution claims.
@@ -22,9 +24,10 @@ does not support any distribution claims.
 | --- | --- |
 | Compile the CLI with `bun build --compile` and stage the runtime assets | `build-runtime.sh` |
 | Assemble `Cyrus.app`: Swift host, runtime, `cloudflared`, optional bundled `claude`; ad-hoc signed | `build-app.sh` |
-| Swift host (menu bar, child supervisor, link outcome, `SMAppService` agent mode, headless test mode) | `Sources/main.swift` |
-| Device-linking window, Cyrus mark, motion, offscreen state renderer | `Sources/Interface.swift` |
-| Launch-agent definition registered with `SMAppService.agent` | `com.atcyrus.device.runtime.plist` |
+| Swift host (menu bar, supervisor with truthful states, duplicate guard, Launch at Login, legacy-agent migration, headless test mode) | `Sources/main.swift` |
+| Device-linking window, runtime status, Cyrus mark, motion, offscreen state renderer | `Sources/Interface.swift` |
+| **Inert** legacy launch-agent definition, kept only so old registrations can be removed | `com.atcyrus.device.runtime.plist` |
+| Isolated acceptance scripts (lifecycle, Git credentials) | `tests/` |
 
 Runtime changes on this branch:
 
@@ -50,7 +53,40 @@ Runtime changes on this branch:
      `KeepAlive.SuccessfulExit=false`, systemd, pm2) treated a failed start as
      a clean exit.
 
-All three overrides change nothing when their variable is unset.
+5. `apps/cli/src/services/RuntimeState.ts`: **one runtime per Cyrus home, plus
+   a readiness record** in `<home>/runtime.json`.
+   - `start` takes the record atomically (`O_EXCL`), and stale records from
+     crashed runtimes are replaced.
+   - A second runtime on the same home exits with code **75** and never
+     reaches the tunnel.
+   - `phase` becomes `ready` only after startup completes: the server is
+     listening and, when configured, the tunnel is connected.
+   - `shutdown()` removes the record.
+6. `AuthCommand` / `app.ts`:
+   - `cyrus auth --no-start` saves the pairing and exits.
+   - The key can come from `CYRUS_AUTH_KEY` instead of argv, which every user
+     on the Mac can read with `ps`.
+   - `auth` refuses (code 75) while another runtime owns the home, before
+     touching `.env`.
+7. `SharedApplicationServer.start()`: **port conflicts fail closed before the
+   tunnel.**
+   - `localhost` resolves to both `127.0.0.1` and `::1`. Fastify tolerated
+     failing to bind one of them, so with another process holding
+     `127.0.0.1:PORT` Cyrus bound only `::1`, logged "listening", and **started
+     the tunnel**. Observed: a fake cloudflared was invoked, and the process
+     kept running with `runtime.json` left behind.
+   - Startup now verifies every resolved address is bound, or closes and throws
+     `PortInUseError`.
+   - `cyrus start` exits **73** with "Port N is already in use on <address>…".
+     After the fix, IPv4-only, IPv6-only and both-held cases all exit 73, with
+     0 cloudflared invocations and no leftovers.
+8. `packages/config-updater/src/managedGitHubAuth.ts` plus
+   `apps/cli/src/commands/GitCredentialHelper.ts`: a private
+   `cyrus __git-credential` subcommand and the scoped helper mode (see
+   *Git credentials* below).
+
+The environment overrides change nothing when unset. The runtime lock (5)
+applies to every `cyrus start`: two runtimes on one home were never safe.
 
 ## Dependency matrix (Cyrus `main` @ 326c67be, verified)
 
@@ -62,7 +98,7 @@ All three overrides change nothing when their variable is unset.
 | **Cursor** | In-process `@cursor/sdk`. Native helpers (`cursorsandbox`, `rg`, tree-sitter `.node`) come from `@cursor/sdk-darwin-arm64`. | The SDK walks up from `argv[1]` and `execPath` looking for `node_modules/@cursor/sdk-<plat>`. `CursorRunner.ts:942` finds `permission-check.mjs` through `import.meta.url`. | **Partly broken (static).** The permission hook is a `#!/usr/bin/env node` script, so it **needs Node on PATH**. `.node` addons are unverified. | `CURSOR_API_KEY` | `^1.1.0` |
 | **Gemini** | Expected on PATH (global `@google/gemini-cli`, which is itself Node) | `spawn(geminiPath \|\| "gemini")` | **Needs Node.** `systemPromptManager.ts:38` also reads `prompts/system.md` relative to its module, so that read is broken. (Deprecation is a separate decision.) | `GEMINI_API_KEY` | User-managed |
 | **OpenCode** | Expected on PATH | `spawn(openCodePath \|\| "opencode")` | Works if installed (not run). PATH must be augmented for GUI and launchd launches. | OpenCode's own XDG auth | User-managed |
-| GitHub helpers | `config-updater/scripts/*.cjs`, copied to `~/.cyrus/scripts` | Located through `import.meta.url`. The git credential helper is `!node "<script>"`. | **Broken and needs Node** (static) | Hosted pushes tokens | n/a |
+| GitHub helpers | `config-updater/scripts/*.cjs`, copied to `~/.cyrus/scripts`; **global** `git config` rewrite | Located through `import.meta.url`. The git credential helper is `!node "<script>"`. | **Git: fixed in `scoped` mode** (`cyrus __git-credential`, no Node, observed). **`gh` resolver: still Node** and skipped in scoped mode. | Hosted pushes tokens | n/a |
 | Plane MCP | `stdio.js` | `command: process.execPath` | **Broken (static)**: it would re-run Cyrus | n/a | n/a |
 | git / gh | Expected on PATH | `execSync("git …")` | Works once PATH is augmented. A Finder/launchd PATH of `/usr/bin:/bin` only has Apple's git shim. | gh login | User-managed |
 
@@ -89,10 +125,16 @@ that nothing mirrored to production.
 | Real request over a tunnel | ✅ A Cloudflare Quick Tunnel (bundled cloudflared, run by hand) pointed at the app-supervised runtime. Through the public URL: `/robots.txt` returned 200; an unauthenticated `POST /api/update/cyrus-config` returned 401; the Hosted-style bearer push returned 200 and wrote `config.json`. |
 | Crash → restart | ✅ After SIGKILL of the runtime, the supervisor restarted it after a 2 s backoff, and it served through the tunnel again. A startup failure looped at 2/4/8/16/30 s, then stopped in a visible `failed` state. |
 | Quit / clean stop | ✅ SIGTERM to the host stopped the runtime in under 1 s, with no runtime or cloudflared left over. **Bug found and fixed:** a respawned child inherited the host's `SIG_IGN` for SIGTERM and needed SIGKILL. The fix was `POSIX_SPAWN_SETSIGDEF`. |
-| launchd entry point (`--runtime-agent`) | ✅ `execve` keeps the same PID, which becomes the runtime with the injected environment. It exits about 2 s after SIGTERM. |
-| `SMAppService.agent` | ❌ **Not demonstrated.** `register()` returned error 125 ("Domain does not support specified action") because there is no `gui/502` domain. The status still read `enabled` (recorded in Background Task Management) but nothing loaded. `launchctl bootstrap user/502` returned EIO. The registration was removed afterwards. |
+| Standalone launch agent (superseded) | Removed by the lifecycle decision. `--runtime-agent` and `--legacy-runtime-agent` now exit 0 without starting anything (observed). |
 | Menu-bar UI, linking window, login, logout | ❌ **Not shown live.** There is no Aqua session for this user, no computer-use tool, and `screencapture` fails with "could not create image from display". Launching the GUI app was blocked by the session's permission policy, because it could appear on another user's console desktop. Only offscreen renders of the real views exist (see below). |
-| Link outcome (supervisor) | ✅ Against the stub: a bad key gives `failed("…401 Unauthorized… Invalid auth key")`, mapped to the UI error, with no restart loop. A good key gives `linked`, and the runtime continues as `start`. **Race found and fixed:** the runtime can write credentials and exit before the 250 ms poll runs, and this was reported as a failure. |
+| Link outcome (supervisor) | ✅ Simulated, against the stub. A bad key: `failed`, no runtime spawned. A good key: `auth --no-start` exits 0 (`linked`), then the duplicate check runs, then `start`. The key was absent from every process argv during linking. |
+| Truthful status | ✅ Simulated pairing, no tunnel: `starting` → `ready` only once `runtime.json` says `ready`, and `/status` answered 200. Linked with a rejected tunnel token: `starting` → `restarting(reason: "Cloudflare tunnel failed to start…")`, repeated, and **never `ready`**. The earlier build said "running" on spawn. **Bug found and fixed:** the readiness poll used a run-loop `Timer`, which never fires in the headless host. |
+| Duplicates | ✅ A second host on the same home is `blocked` with no spawn. A direct `cyrus start` on that home exits 75 while the first keeps serving. An app home sharing a tunnel token with a running npm-style runtime (synthetic token) is blocked; a different token passes. |
+| Port in use | ✅ Through the app (only `127.0.0.1:3646` held): `starting` → exit 73 → `blocked("Port 3646 is in use by Python (pid …). Quit it, then choose Retry.")`. No tunnel start, no retry loop, nothing left behind, and the process holding the port untouched. |
+| Hosted environments | ✅ Isolated (`tests/environment-acceptance.sh`). Each switch stops the previous runtime (its port freed, `runtime.json` removed) before the next starts, with exactly one runtime at any time. An unlinked environment starts nothing. The selection survives relaunch. Each runtime received its own `CYRUS_APP_URL` (read from `ps -E`). A pairing made with another Hosted is refused. **Real staging** answered a synthetic key with `401` and no pairing was saved. Production was never selected and no production home was created. |
+| Quit | ✅ Headless host SIGTERM (the same `stop()` that Quit calls): the runtime stopped and `runtime.json` was removed. |
+| Launch at Login readback | ✅ `SMAppService.mainApp` in this non-GUI session: `notRegistered` → `register()` → `enabled` → `unregister()` → `notRegistered`. This is the registration record only; **an actual launch at sign-in was not observed.** |
+| Legacy-agent upgrade | ✅ Built the old prototype (`0b0acc78`) into a temp bundle with **no runtime inside**, and registered its runtime agent (`enabled`). Replaced it in place with this build, as an upgrade would. The migration read `enabled` → `unregistered (now notRegistered)`, and a second run was a no-op. |
 | Hardened runtime | ✅/⚠️ Signed with `--options runtime` and no entitlements, the runtime **crashes at startup** (Bun panic). With `allow-jit` + `allow-unsigned-executable-memory` (+ `disable-library-validation`) it runs. Notarization was not attempted (no Developer ID). |
 | Gatekeeper | `spctl`: the ad-hoc app is rejected, as expected |
 | Intel | ✅ `--target=bun-darwin-x64` cross-compiles from arm64 and runs under Rosetta. The lockfile has `claude-agent-sdk-darwin-x64`, which is not installed here. |
@@ -138,23 +180,168 @@ app**:
 - The menu itself, window chrome, focus ring, live animation playback,
   keyboard skip, and close-and-keep-running were **not visually verified**.
 
-## Swift-owned child versus per-user launch agent
+## Lifecycle (decided by Connor)
 
-| | Swift-owned child (demonstrated) | `SMAppService.agent` launch agent (built, not runnable here) |
+The menu-bar app owns **one** runtime, whether it was started by hand or at
+sign-in. There is no standalone launchd runtime.
+
+| Event | Behavior | Verified? |
 | --- | --- | --- |
-| Quit | Quitting the app stops Cyrus. This is simple, but the device goes offline with the app. | The runtime keeps running without the app. The app becomes a status/controls UI, and "Quit" needs to mean "stop" explicitly. |
-| Restart / failure | Our own backoff and give-up state, observed. We must reset signal dispositions and own the process group. | launchd `KeepAlive` plus `ThrottleInterval`. Requires correct exit codes (fixed here). There is no give-up state, so it will retry forever. |
-| Login | Needs `SMAppService.mainApp` (login item) to relaunch the UI | `RunAtLoad`. Starts without the UI. |
-| Logout | The app and its child are torn down by the session | launchd tears down `gui/<uid>` agents (expected; unverified) |
-| Permissions | One approval for the login item | macOS shows a "background item added" notice. The user can disable it in System Settings → Login Items, and `requiresApproval` must be handled. |
-| Status visibility | Direct (we own the PID) | The app has to query something: `SMAppService.status` plus Cyrus `GET /status` or log tailing. Two processes can drift apart. |
-| Double-run risk | Low | The app must not also start a child while the agent is enabled (handled in `main.swift`). |
+| Open the app | Splash, then the link form (not linked) or linked status. Starts the runtime if linked. | Window states: renders, plus the reviewer's live screenshots |
+| Sign-in with Launch at Login on, linked | Starts the runtime **without opening the window**. Detected via `keyAELaunchedAsLogInItem` on the open event. | ❌ No GUI login session here. The detection path is unverified for `SMAppService.mainApp` launches; if it misses, the cost is a visible window at sign-in. |
+| Close window | Hides the window; app and runtime keep running. | Reviewer, live (same runtime PID kept serving) |
+| Quit Cyrus | `applicationWillTerminate` → `stop()`: SIGTERM to the runtime's process group, then SIGKILL after 10 s. Removes `runtime.json`. | Reviewer, live (app-owned mode); the headless equivalent was re-checked here |
+| Turn off Launch at Login | `SMAppService.mainApp.unregister()`. Prevents future automatic launches; the current app and runtime keep running. | Registration readback only |
+| Registration needs approval | The menu and window show "approve in System Settings", and System Settings › Login Items opens. | ❌ Not observed |
+| Launch again while running | The second instance asks the first to show its window (distributed notification) and exits before touching the runtime. | ❌ Not run in a GUI session |
+| Upgrade from the prototype | The legacy `SMAppService.agent` registration is removed on every launch. If launchd still runs the inert plist, the binary exits 0 without a runtime. | ✅ (see Evidence) |
+| Sign-out | The session ends the app, and the app stops its child process group. | ❌ Requires sign-out/sign-in on an isolated account (see below) |
 
-**Recommendation:** ship v1 as a **Swift-owned child plus a `mainApp` login
-item**. Its lifecycle is the one we proved, it is easiest to reason about, and
-the menu bar honestly shows "Cyrus is running only while this app runs".
-Offer the launch agent as a later "run in background even when the app is
-quit" option, once it has been validated in a real GUI session.
+**Not verifiable from this environment:** actual sign-out and sign-in, the
+approval prompt, and second-instance hand-off. This session runs as a
+non-GUI user (`launchctl managername` = `Background`). It cannot create a
+macOS test account (that needs admin) and must not sign the console user out.
+These need a person, or an agent with GUI control, on a spare Mac account.
+The script is in *Manual checks* below.
+
+## Duplicate runtimes and connectors
+
+| Layer | Prevents | How |
+| --- | --- | --- |
+| Runtime lock (`runtime.json`) | Two runtimes on one Cyrus home (app + CLI, two apps, or app + test build) | `cyrus start` exits 75 before any tunnel connects. `cyrus auth` refuses before rewriting `.env`. |
+| App home | The app silently adopting a CLI pairing | The default home is `~/Library/Application Support/Cyrus`, not `~/.cyrus`. |
+| Link-then-check | A tunnel connecting before the check | `auth --no-start`, then the duplicate guard, then `start`. |
+| Duplicate guard (app) | Older CLIs that don't hold the lock, and a different home with the **same tunnel token** | Scans this user's processes (`KERN_PROCARGS2`) for Cyrus runtimes. Same home or same `CLOUDFLARE_TOKEN` → `blocked`, shown in the menu and window. |
+| One app instance | Double-launch | A second instance hands off to the first and exits. |
+| **Hosted (not built; recommended)** | Same-team connectors on **other Macs or other users** | The shared team machine uses one tunnel token, so any number of devices can connect to it; a runtime can't see other connectors. Hosted already calls Cloudflare's tunnel connections API (`lib/cloudflare/tunnel-health-check.ts`). During `/api/config` pairing and on the Devices page, it should compare connector `client_id`/`origin_ip` and refuse or ask "Replace the connected machine?" It could also disconnect the old connector (`DELETE …/connections`, already used by `revokeDeviceTunnel`). Personal devices already get per-device tunnels. |
+
+For routine testing: give every build its own `CYRUS_DEVICE_HOME`, never link
+a test build to a real team, and run `CyrusDevice --duplicate-check` before
+starting. It prints `no conflict` or names the conflicting runtime.
+
+## Menu-bar visibility
+
+The reviewer saw one test bundle identity's menu-bar item kept off-screen.
+macOS had put it on Control Center's blocked list, and a fresh identity showed
+the icon. The cause is not known. This build adds a fallback rather than a
+fix:
+- About 3 s after launch, the app checks whether its status item is visible
+  (`isVisible`, on-screen frame, `occlusionState`). If it isn't, the app opens
+  its window with a **"macOS is hiding the menu bar icon"** banner and an
+  **Open Menu Bar Settings** button.
+- The linked window carries the controls by itself: live status, Retry, Log,
+  Launch at Login and Quit Cyrus.
+- Opening the app again (Finder, Spotlight, Dock) always brings back the
+  window.
+
+**Not verified:** first run and relaunch of the normal installed identity
+(`com.atcyrus.device` from `/Applications`), and whether the visibility probe
+detects Control Center's blocked state. Both need a GUI session. If the probe
+misses that state, relaunching still reaches the window.
+
+## Git credentials (recommendation adopted)
+
+Decision: **adopted for the macOS bundle**, as an opt-in mode the app sets
+(`CYRUS_GIT_CREDENTIAL_HELPER=scoped`). Droplets keep today's behavior until
+that is decided separately.
+
+- **Why:** today's helper rewrites the user's **global** git config
+  (`credential.https://github.com.helper` reset to `!node <script>`). On a
+  personal Mac that silently replaces the user's own GitHub credentials for
+  every Git command, and it needs Node.
+- **Scoped mode:** the runtime adds `GIT_CONFIG_COUNT/KEY_n/VALUE_n` to its own
+  environment.
+  - Entries: `useHttpPath=true`, a helper reset, and
+    `!'<cyrus>' '__git-credential' '--cyrus-home' '<home>'`.
+  - Every Git process Cyrus starts inherits it, including agent sessions
+    (`buildBaseSessionEnv` overlays `process.env`).
+  - `~/.gitconfig` is never written, and existing `GIT_CONFIG_*` entries are
+    preserved.
+- **Dispatch:** `__git-credential` runs before env preload, Sentry and
+  commander, and only reads and writes the credential protocol. Writes are
+  synchronous, because async pipe writes on macOS can be cut off by `exit`.
+- **Policy:** a TypeScript port of `managed-github-auth.cjs`. A 9-case test
+  runs the real `.cjs` helper side by side and requires byte-identical output.
+  - Per-org match.
+  - A managed miss returns `quit=true`, so Git does not fall back to keyrings.
+  - Never-enrolled homes print nothing.
+- **Personal identity is explicit:** in scoped mode the helper is applied at
+  startup even before tokens arrive, so Cyrus-launched Git never borrows the
+  user's identity. `CYRUS_GIT_CREDENTIAL_HELPER=personal` is the explicit
+  opt-in.
+- **`gh`:** not yet. The `.cjs` resolver is skipped in scoped mode, so token
+  pushes don't report a false failure. A separate `cyrus __gh` entry point
+  sharing `resolveManagedToken` is a follow-up.
+- **Acceptance** (`tests/git-credential-acceptance.sh`, observed): real
+  `git credential fill` against the compiled binary, with no Node on `PATH`, a
+  fake `HOME` with a "personal" helper, and synthetic tokens.
+
+  | Case | Result |
+  | --- | --- |
+  | Matching org | `password=ghs_synthetic_acme` |
+  | Missing org | `told us to quit` (exit 128) |
+  | Never-enrolled home | no credentials (exit 128) |
+  | Control run without scoping | the personal helper answers |
+  | `~/.gitconfig` | unchanged |
+
+  **Not exercised:** a live agent session pushing to GitHub through the
+  scoped helper. Unit tests cover the env application.
+
+## Hosted environment (developer/QA selector)
+
+The Advanced ▸ Hosted Environment menu offers:
+- **Production** (`https://app.atcyrus.com`, the default)
+- **Staging** (`https://staging.app.atcyrus.com`)
+- **Custom URL…** for deploy previews
+
+How the selection behaves:
+- **Persistence:** it is stored in `<base>/hosted-environment.json`, so Finder
+  launches and Launch at Login launches read the same value.
+- **One URL everywhere:** the app always passes the selected `CYRUS_APP_URL` to
+  `cyrus auth` and to the runtime. Every Hosted call in the runtime uses
+  it: pairing, heartbeat and session mirroring.
+- **Visible:** a non-production selection shows in the window as an orange
+  badge (e.g. "Staging · staging.app.atcyrus.com"), and in the menu status
+  line.
+- **Isolation:**
+  - Each environment has its own home (`<base>/environments/<id>`), log and
+    runtime lock.
+  - The runtime's `.env` overrides process env, so a home always talks to the
+    Hosted it was linked with. Separate homes mean a preview can never reuse
+    production's API key, tunnel token or GitHub tokens.
+  - Each environment must be linked separately.
+  - The app refuses to start a home whose stored `CYRUS_APP_URL` differs from
+    the selection.
+- **Switching:** the app stops the current runtime and its process group
+  (tunnel included), persists the new selection, then starts the target's
+  pairing or shows its link form.
+- **Custom URLs:**
+  - Must be `https` (or `http` on loopback). The path and query are stripped.
+  - Production and staging hosts must use their own options.
+  - Immutable Vercel deployment URLs (`<project>-<hash>-<scope>.vercel.app`)
+    get a warning pointing to the stable alias
+    (`https://cyrus-preview-<branch>.vercel.app`).
+  - Each origin gets its own home.
+- **Not isolated:** the user's Claude Code login, which is their own account,
+  not Cyrus device identity.
+
+## Manual checks still needed (GUI session, spare macOS account)
+
+1. Install `Cyrus.app` in `/Applications` with the normal identity
+   (`com.atcyrus.device`). Launch it, and note whether the menu-bar icon
+   appears; relaunch and note again. If it is hidden, confirm the banner
+   appears.
+2. Link with a key from a **test** team only.
+3. Turn on Launch Cyrus at Login and approve it if prompted. Sign out, then
+   sign in. Expect: no window, the menu bar shows "Cyrus is running", and
+   exactly one runtime (`CyrusDevice --duplicate-check` lists no other).
+4. Close the window: the runtime is unchanged. Quit Cyrus: no `cyrus` or
+   `cloudflared` processes remain.
+5. Turn off Launch at Login: Cyrus keeps running now. Sign out and in again:
+   it does not start.
+6. Switch to Staging from Advanced: the badge appears, the runtime stops,
+   and the link form shows. Link a staging test team, then switch back to
+   Production: production's own pairing restarts, untouched.
 
 ## Distribution implications
 
@@ -187,21 +374,23 @@ quit" option, once it has been validated in a real GUI session.
    - Wire `codexPath` / `geminiPath` / `openCodePath` from config or env.
    - Move the Claude executable override into config rather than env.
    - Add a CI job that runs `bun build --compile` and a smoke test.
-2. **Remove the Node requirement from helpers.** Port the GitHub credential and
-   `gh` helpers and the Cursor permission hook so they run through the Cyrus
-   binary (for example `cyrus __git-credential`) instead of `node script.cjs`.
+2. **Remove the Node requirement from the remaining helpers.** Add a `cyrus __gh`
+   entry point sharing `resolveManagedToken`, and route the Cursor permission
+   hook through the binary. Decide whether droplets move to scoped Git
+   credentials too.
 3. **Pin and bundle cloudflared.** Bundle it (or download it with a checksum)
    instead of npm-postinstall "latest", for both npm and app installs.
-4. **macOS host v1.**
-   - Swift-owned child plus login item, a link-device field (or a
-     `cyrus://link?key=` deep link from Hosted `/devices`), status from
-     `GET /status`, and log access.
+4. **Hosted duplicate-connector check.** At pairing and on Devices, use the
+   Cloudflare connections API to refuse a second connector on the shared team
+   tunnel, or offer to replace it.
+5. **macOS host v1.**
+   - Build on this spike's lifecycle, readiness and duplicate guard.
+   - Add a `cyrus://link?key=` deep link from Hosted `/devices`.
+   - Run the manual GUI checks above on a spare account.
    - Ensure PATH covers Homebrew and `~/.local/bin`.
    - Detect Claude login status and guide the user to `claude setup-token`.
-5. **Signing pipeline.** Developer ID, hardened runtime with JIT entitlements,
+6. **Signing pipeline.** Developer ID, hardened runtime with JIT entitlements,
    notarization and stapling, arm64 and x64 builds, and Sparkle updates.
-6. **Launch-agent mode**, validated in a real GUI session: approval flow,
-   logout and reboot, and status reconciliation.
 7. **Hosted (decide later):** a download link, a deep-link pairing UX, and
    device-type metadata (`CYRUS_DEVICE_HOST=macos-app` is already set by the
    host).
@@ -213,8 +402,15 @@ pnpm install && pnpm build
 spikes/macos-app/build-app.sh --bundle-claude        # -> spikes/macos-app/build/Cyrus.app
 # Headless supervisor against an isolated home (never touches ~/.cyrus):
 CYRUS_DEVICE_HOME=/tmp/cyrus-device-home CYRUS_DEVICE_LOG_DIR=/tmp/cyrus-device-logs \
-  CYRUS_APP_URL=<hosted-or-stub-url> \
-  spikes/macos-app/build/Cyrus.app/Contents/MacOS/CyrusDevice --headless --link <auth-key>
+  CYRUS_APP_URL=<stub-url> CYRUS_DEVICE_TEST_LINK_KEY=<synthetic-key> \
+  spikes/macos-app/build/Cyrus.app/Contents/MacOS/CyrusDevice --headless
+# Isolated acceptance (temp homes, loopback stubs, synthetic tokens):
+spikes/macos-app/tests/lifecycle-acceptance.sh
+spikes/macos-app/tests/environment-acceptance.sh   # contacts staging read-only with a synthetic key
+spikes/macos-app/tests/git-credential-acceptance.sh
+# Login item readback and duplicate check:
+CyrusDevice --login-item-status | --login-item on|off | --migrate-legacy-agent | --duplicate-check
+CyrusDevice --environment production|staging|<url> | --environment-status
 # Menu-bar app (needs a GUI session):
 open spikes/macos-app/build/Cyrus.app
 # Offscreen renders of every window state and splash frames (no GUI needed):
