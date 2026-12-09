@@ -1,7 +1,9 @@
 import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
 import type { EdgeConfig } from "cyrus-core";
+import { readPairingRecord } from "../services/PairingIdentity.js";
 import {
 	EXIT_ALREADY_RUNNING,
+	EXIT_PAIRING_REVOKED,
 	EXIT_PORT_IN_USE,
 } from "../services/RuntimeState.js";
 import { BaseCommand } from "./ICommand.js";
@@ -11,6 +13,16 @@ import { BaseCommand } from "./ICommand.js";
  */
 export class StartCommand extends BaseCommand {
 	async execute(_args: string[]): Promise<void> {
+		// Never start on a pairing Hosted has confirmed revoked: the device must
+		// be linked again (which rewrites pairing.json). Temporary Hosted
+		// failures are recorded as "stale" and do not block.
+		if (readPairingRecord(this.app.cyrusHome)?.status === "revoked") {
+			this.logger.error(
+				"Cyrus revoked this device's pairing. Link this device again to reconnect.",
+			);
+			process.exit(EXIT_PAIRING_REVOKED);
+		}
+
 		// One runtime per Cyrus home: a second one would run a second tunnel
 		// connector with the same token and split webhook traffic.
 		const lock = this.app.runtimeState.acquire(this.app.version);

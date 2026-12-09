@@ -143,17 +143,50 @@ describe("refresh (Hosted fixture, exact bodies)", () => {
 		expect(JSON.stringify(record)).not.toContain("fixture-api-key");
 	});
 
-	it("currentRejected (401) -> revoked, identity discarded", async () => {
+	it("currentRejected (401), confirmed by a second 401 -> revoked, identity discarded", async () => {
 		const dir = home(env);
 		seed(dir);
-		expect(
-			await refreshIdentity(dir, (async () =>
-				json(401, fixture.currentRejected)) as typeof fetch),
-		).toBe("revoked");
+		let calls = 0;
+		const outcome = await refreshIdentity(
+			dir,
+			(async () => {
+				calls++;
+				return json(401, fixture.currentRejected);
+			}) as typeof fetch,
+			undefined,
+			0,
+		);
+		expect(outcome).toBe("revoked");
+		expect(calls).toBe(2);
 		expect(readPairingRecord(dir)).toMatchObject({
 			status: "revoked",
 			identity: null,
 		});
+	});
+
+	it.each([
+		["401 then 200", [401, 200], "current"],
+		["401 then 503", [401, 503], "stale"],
+	])("a single 401 is not revocation: %s -> %s", async (_n, statuses, expected) => {
+		const dir = home(env);
+		seed(dir);
+		const replies = [...(statuses as number[])];
+		const outcome = await refreshIdentity(
+			dir,
+			(async () => {
+				const status = replies.shift() ?? 503;
+				if (status === 200) return json(200, fixture.currentPersonal);
+				if (status === 401) return json(401, fixture.currentRejected);
+				return json(503, { success: false, error: "Identity unavailable" });
+			}) as typeof fetch,
+			undefined,
+			0,
+		);
+		expect(outcome).toBe(expected);
+		expect(readPairingRecord(dir)?.status).toBe(expected);
+		expect(readPairingRecord(dir)?.identity?.ownerEmail).toBe(
+			"owner@example.com",
+		);
 	});
 
 	it.each([

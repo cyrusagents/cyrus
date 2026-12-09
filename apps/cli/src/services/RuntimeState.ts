@@ -21,6 +21,12 @@ export const EXIT_ALREADY_RUNNING = 75;
  */
 export const EXIT_PORT_IN_USE = 73;
 
+/**
+ * Exit code when Hosted has confirmed this pairing is revoked
+ * (`<home>/pairing.json` status "revoked"). Not retryable; link again.
+ */
+export const EXIT_PAIRING_REVOKED = 77;
+
 export type RuntimePhase = "starting" | "ready" | "stopping";
 
 /** Contents of `<cyrusHome>/runtime.json`. */

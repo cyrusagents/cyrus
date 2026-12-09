@@ -110,3 +110,67 @@ echo "restart attempts: $(grep -c 'restarting in' "$L"/runtime-*.log)"
 [ -e "$(eh "$H")/runtime.json" ] && echo "runtime.json left behind: YES (bad)" || echo "runtime.json left behind: no"
 kill -0 "$OCC" 2>/dev/null && echo "process holding the port untouched: yes"
 kill -TERM "$P"
+
+echo; echo "### 9. Revocation: stop promptly, never restart on a revoked pairing; temporary failures change nothing"
+FIXTURE="$HERE/fixtures/paired-device-identity.json"
+RPORT=4989; RMODE="$WORK/revoke-mode"; echo current > "$RMODE"
+cat > "$WORK/revoke-stub.ts" <<'TS'
+import { readFileSync } from "node:fs";
+const [fixturePath, port, modeFile] = process.argv.slice(2);
+const f = JSON.parse(readFileSync(fixturePath, "utf8"));
+const TEAM = f.configPersonal.config.teamId;
+Bun.serve({ port: Number(port), hostname: "127.0.0.1", fetch(req) {
+  const u = new URL(req.url); const mode = readFileSync(modeFile, "utf8").trim();
+  if (u.pathname === "/api/config")
+    return u.searchParams.get("auth_key") === "cysk_synthetic_good"
+      ? Response.json({ ...f.configPersonal, config: { ...f.configPersonal.config, cloudflareToken: "synthetic-tunnel-token", serverPort: 3647 } })
+      : Response.json({ success: false, error: "Invalid auth key" }, { status: 401 });
+  if (u.pathname !== "/api/devices/identity") return new Response("nf", { status: 404 });
+  if (req.headers.get("authorization") !== "Bearer fixture-api-key" || req.headers.get("x-cyrus-team-id") !== TEAM)
+    return Response.json(f.currentRejected, { status: 401 });
+  if (mode === "401") return Response.json(f.currentRejected, { status: 401 });
+  if (mode === "503") return Response.json({ success: false, error: "Identity unavailable" }, { status: 503 });
+  if (mode === "html") return new Response("<!DOCTYPE html>", { headers: { "content-type": "text/html" } });
+  return Response.json(f.currentPersonal);
+}});
+TS
+bun "$WORK/revoke-stub.ts" "$FIXTURE" $RPORT "$RMODE" >/dev/null 2>&1 & PIDS+=($!); sleep 1
+B9="$WORK/revoke"; mkdir -p "$B9"; CYRUS_DEVICE_HOME="$B9" "$HOST" --environment "http://127.0.0.1:$RPORT" >/dev/null
+H9=$(eh "$B9"); mkdir -p "$H9"; L9="$WORK/log-revoke"
+TEAM=$(python3 -c "import json;print(json.load(open('$FIXTURE'))['configPersonal']['config']['teamId'])")
+printf 'CYRUS_API_KEY=fixture-api-key\nCYRUS_TEAM_ID=%s\nCYRUS_SERVER_PORT=3647\nCYRUS_APP_URL=http://127.0.0.1:%s\n' "$TEAM" "$RPORT" > "$H9/.env"
+rhost() { env -i HOME="$HOME" USER="$USER" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin CYRUS_DEVICE_HOME="$B9" CYRUS_DEVICE_LOG_DIR="$L9" "$@" "$HOST" --headless >/dev/null 2>&1 & PIDS+=($!); echo $!; }
+pstatus() { python3 -c "import json;print(json.load(open('$H9/pairing.json')).get('status'))" 2>/dev/null || echo none; }
+up() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3647/status; }
+
+P=$(rhost CYRUS_DEVICE_IDENTITY_REFRESH_SECONDS=2); wait_for "$L9" "state: ready" 60; sleep 3
+echo "a. running, identity current: local=$(up) pairing=$(pstatus)"
+echo 503 > "$RMODE"; sleep 5; echo "b. Hosted 503 (temporary):  local=$(up) pairing=$(pstatus) blocked=$(grep -c 'state: blocked' "$L9"/runtime-*.log)"
+echo html > "$RMODE"; sleep 5; echo "c. HTML 200 (temporary):    local=$(up) pairing=$(pstatus) blocked=$(grep -c 'state: blocked' "$L9"/runtime-*.log)"
+kill -TERM $P; sleep 3
+
+echo current > "$RMODE"; P=$(rhost CYRUS_DEVICE_IDENTITY_REFRESH_SECONDS=600); wait_for "$L9" "state: ready" 60; sleep 3
+echo 401 > "$RMODE"; T0=$(python3 -c 'import time;print(time.time())')
+OUT=$("$APP/Contents/Resources/runtime/cyrus" __refresh-identity --cyrus-home "$H9"); RC=$?
+wait_for "$L9" "pairing revoked by Hosted" 20
+T1=$(python3 -c 'import time;print(time.time())')
+sleep 1
+echo "d. external refresh -> '$OUT' (exit $RC); app stopped runtime $(python3 -c "print(round($T1-$T0,1))")s later: local=$(up) port3647=$(lsof -nP -iTCP:3647 -sTCP:LISTEN >/dev/null && echo listening || echo free) runtime.json=$([ -e "$H9/runtime.json" ] && echo present || echo removed)"
+echo "   app state: $(grep -oE 'state: blocked\([^)]*\)' "$L9"/runtime-*.log | tail -1 | cut -c1-90)"
+kill -TERM $P; sleep 3
+
+: > "$L9"/runtime-*.log; P=$(rhost CYRUS_DEVICE_IDENTITY_REFRESH_SECONDS=600); sleep 5
+echo "e. relaunch on revoked pairing: spawned=$(grep -c 'spawned pid=.* command=start' "$L9"/runtime-*.log) local=$(up) state=$(grep -oE 'state: [a-z]+' "$L9"/runtime-*.log | tail -1)"
+kill -TERM $P; sleep 2
+"$APP/Contents/Resources/runtime/cyrus" --cyrus-home "$H9" start >/dev/null 2>&1; echo "f. direct 'cyrus start' on revoked pairing: exit $? (77 = revoked)"
+
+echo current > "$RMODE"; : > "$L9"/runtime-*.log
+P=$(rhost CYRUS_DEVICE_IDENTITY_REFRESH_SECONDS=3 CYRUS_DEVICE_TEST_LINK_KEY=cysk_synthetic_good); wait_for "$L9" "spawned pid=.* command=start" 60; sleep 2
+# The synthetic tunnel token cannot connect, so the runtime restarts rather
+# than reaching ready; what matters here is that Link Again clears the block.
+echo "g. Link Again: link=$(grep -oE '\] link outcome: [a-z]+' "$L9"/runtime-*.log | tail -1 | cut -c3-) pairing=$(pstatus) runtime spawned again=$(grep -c 'spawned pid=.* command=start' "$L9"/runtime-*.log) revoked-block=$(grep -c 'state: blocked("Cyrus revoked' "$L9"/runtime-*.log)"
+N=$(grep -c "pairing revoked by Hosted" "$L9"/runtime-*.log); echo 401 > "$RMODE"; T0=$(python3 -c 'import time;print(time.time())')
+i=0; until [ "$(grep -c "pairing revoked by Hosted" "$L9"/runtime-*.log)" -gt "$N" ]; do sleep 0.5; i=$((i+1)); [ $i -gt 60 ] && { echo "TIMEOUT waiting for periodic revocation"; break; }; done
+T1=$(python3 -c 'import time;print(time.time())'); sleep 1
+echo "h. periodic refresh (every 3s) detected revocation after $(python3 -c "print(round($T1-$T0,1))")s: pairing=$(pstatus) state=$(grep -oE 'state: [a-z]+' "$L9"/runtime-*.log | tail -1) port3647=$(lsof -nP -iTCP:3647 -sTCP:LISTEN >/dev/null && echo listening || echo free)"
+kill -TERM $P; sleep 2

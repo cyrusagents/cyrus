@@ -112,6 +112,8 @@ let exitAlreadyRunning: Int32 = 75
 /// Exit code when the server port is held by another process (checked before
 /// any tunnel starts).
 let exitPortInUse: Int32 = 73
+/// Exit code when Hosted confirmed this pairing is revoked (pairing.json).
+let exitPairingRevoked: Int32 = 77
 
 /// Who is listening on a TCP port, for an actionable message ("Port 3456 is
 /// used by node (pid 123)").
@@ -353,6 +355,13 @@ final class RuntimeSupervisor {
 	private func spawnRuntime() {
 		guard wantRunning, pid == 0 else { return }
 		guard Self.isLinked else { wantRunning = false; state = .stopped; return }
+		// Never start on a pairing Hosted confirmed revoked (the CLI refuses
+		// too, exit 77). Only Link Again, which rewrites pairing.json, clears it.
+		if LinkIdentity.load(home: RuntimeLayout.cyrusHome)?.status == .revoked {
+			wantRunning = false
+			state = .blocked(Self.revokedReason)
+			return
+		}
 		if let mismatch = HostedEnvironment.current.pairingMismatch {
 			wantRunning = false
 			state = .blocked(mismatch)
@@ -404,6 +413,11 @@ final class RuntimeSupervisor {
 		if code == exitAlreadyRunning {
 			wantRunning = false
 			state = .blocked("Cyrus is already running for this Mac.")
+			return
+		}
+		if code == exitPairingRevoked {
+			wantRunning = false
+			state = .blocked(Self.revokedReason)
 			return
 		}
 		if code == exitPortInUse {
@@ -476,6 +490,17 @@ final class RuntimeSupervisor {
 		start()
 	}
 
+	static let revokedReason = "Cyrus revoked this pairing. Link this Mac again to reconnect."
+
+	/// Hosted confirmed revocation: stop the runtime (its process group,
+	/// including cloudflared) and stay blocked until the Mac is linked again.
+	func pairingRevoked() {
+		if case .blocked(Self.revokedReason) = state, pid == 0 { return }
+		log("pairing revoked by Hosted: stopping runtime")
+		stop()
+		state = .blocked(Self.revokedReason)
+	}
+
 	/// Switch Hosted environments safely: stop this environment's runtime and
 	/// wait for its process group (including cloudflared) to exit, persist the
 	/// selection, then start the target environment's own pairing. An
@@ -532,6 +557,89 @@ final class RuntimeSupervisor {
 		let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
 		guard let i = lines.firstIndex(where: { $0.contains("Authentication failed") }) else { return "" }
 		return lines.dropFirst(i + 1).first { !$0.isEmpty && !$0.hasPrefix("Please") } ?? ""
+	}
+}
+
+// MARK: - Identity monitor (refresh, file watch, revocation)
+
+/// Keeps the shown identity current and enforces revocation, for both the
+/// app and the headless test host:
+/// - refreshes from Hosted (`cyrus __refresh-identity`) on start, on demand
+///   (menu open, after linking or switching), and every `interval` seconds;
+/// - watches the environment's home so a pairing.json change made by any
+///   process (a refresh, a re-link) updates the UI promptly;
+/// - on a confirmed revocation (two JSON 401s, recorded as "revoked") stops
+///   the runtime and blocks restarts. Temporary failures (503, network, a
+///   non-JSON page) are recorded as "stale" and change nothing.
+final class IdentityMonitor {
+	private let supervisor: RuntimeSupervisor
+	var onChange: ((LinkIdentity?) -> Void)?
+	private var timer: DispatchSourceTimer?
+	private var watcher: DispatchSourceFileSystemObject?
+	private var watchedHome: String?
+	private var lastRefresh: [String: Date] = [:]
+	private var inFlight = false
+	let interval: TimeInterval = ProcessInfo.processInfo.environment["CYRUS_DEVICE_IDENTITY_REFRESH_SECONDS"]
+		.flatMap(TimeInterval.init) ?? 300
+
+	init(supervisor: RuntimeSupervisor) { self.supervisor = supervisor }
+
+	func start() {
+		rearm()
+		let t = DispatchSource.makeTimerSource(queue: .main)
+		t.schedule(deadline: .now() + interval, repeating: interval)
+		t.setEventHandler { [weak self] in self?.refreshFromHosted(force: true) }
+		t.resume()
+		timer = t
+		reload()
+		refreshFromHosted(force: true)
+	}
+
+	/// Watch the selected environment's home (call after linking or switching).
+	func rearm() {
+		let home = RuntimeLayout.cyrusHome
+		guard home != watchedHome || watcher == nil else { return }
+		watcher?.cancel(); watcher = nil; watchedHome = home
+		try? FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+		let fd = open(home, O_EVTONLY)
+		guard fd >= 0 else { return }
+		let w = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
+		w.setEventHandler { [weak self] in self?.reload() }
+		w.setCancelHandler { close(fd) }
+		w.resume()
+		watcher = w
+	}
+
+	/// Re-read pairing.json; enforce revocation; tell the UI.
+	func reload() {
+		let identity = RuntimeSupervisor.isLinked
+			? LinkIdentity.load(home: RuntimeLayout.cyrusHome) ?? LinkIdentity() : nil
+		if identity?.status == .revoked { supervisor.pairingRevoked() }
+		onChange?(identity)
+	}
+
+	func refreshFromHosted(force: Bool = false) {
+		let env = HostedEnvironment.current
+		guard RuntimeSupervisor.isLinked, !inFlight else { return }
+		if !force, let last = lastRefresh[env.id], Date().timeIntervalSince(last) < 30 { return }
+		lastRefresh[env.id] = Date()
+		inFlight = true
+		let layout = RuntimeLayout.current()
+		let process = Process()
+		process.executableURL = layout.cyrusBinary
+		process.arguments = ["__refresh-identity", "--cyrus-home", env.cyrusHome]
+		process.environment = layout.environment()
+		process.standardOutput = Pipe(); process.standardError = FileHandle.nullDevice
+		process.terminationHandler = { [weak self] p in
+			DispatchQueue.main.async {
+				guard let self else { return }
+				self.inFlight = false
+				log("identity refresh (\(env.id)): exit \(p.terminationStatus)")
+				// Ignore the result if the user switched environments meanwhile.
+				if HostedEnvironment.current == env { self.reload() }
+			}
+		}
+		do { try process.run() } catch { inFlight = false; log("identity refresh failed to start: \(error)") }
 	}
 }
 
@@ -675,7 +783,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		render(supervisor.state)
 
 		if RuntimeSupervisor.isLinked { supervisor.start() }
-		refreshIdentityFromHosted(force: true)
+		identityMonitor.start()
 		// At sign-in on a linked Mac: run quietly in the menu bar.
 		if !(launchedAtLogin && RuntimeSupervisor.isLinked) {
 			linkWindow.show(splash: true)
@@ -797,32 +905,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		linkModel.runtime = summary
 	}
 
-	/// Last refresh per environment, to throttle menu-open refreshes.
-	var lastIdentityRefresh: [String: Date] = [:]
+	lazy var identityMonitor: IdentityMonitor = {
+		let m = IdentityMonitor(supervisor: supervisor)
+		m.onChange = { [weak self] _ in self?.refreshIdentity() }
+		return m
+	}()
 
-	/// Ask Hosted for the current identity (`cyrus __refresh-identity`, which
-	/// uses this environment's own pairing credentials; the app never handles
-	/// them), then redraw. Pairing-time data is shown until this completes.
 	func refreshIdentityFromHosted(force: Bool = false) {
-		let env = HostedEnvironment.current
-		guard RuntimeSupervisor.isLinked else { return }
-		if !force, let last = lastIdentityRefresh[env.id], Date().timeIntervalSince(last) < 60 { return }
-		lastIdentityRefresh[env.id] = Date()
-		let layout = RuntimeLayout.current()
-		let process = Process()
-		process.executableURL = layout.cyrusBinary
-		process.arguments = ["__refresh-identity", "--cyrus-home", env.cyrusHome]
-		process.environment = layout.environment()
-		process.standardOutput = Pipe(); process.standardError = FileHandle.nullDevice
-		process.terminationHandler = { [weak self] p in
-			DispatchQueue.main.async {
-				guard let self else { return }
-				log("identity refresh (\(env.id)): exit \(p.terminationStatus)")
-				// Only redraw if the user hasn't switched environments meanwhile.
-				if HostedEnvironment.current == env { self.refreshIdentity() }
-			}
-		}
-		do { try process.run() } catch { log("identity refresh failed to start: \(error)") }
+		identityMonitor.rearm()
+		identityMonitor.refreshFromHosted(force: force)
 	}
 
 	func menuWillOpen(_ menu: NSMenu) { refreshIdentityFromHosted() }
@@ -937,11 +1028,17 @@ if args.contains("--runtime-agent") || args.contains("--legacy-runtime-agent") {
 } else if args.contains("--headless") {
 	// Supervisor without UI, for scripted testing. SIGTERM/SIGINT → graceful stop.
 	let supervisor = RuntimeSupervisor(layout: .current())
+	let monitor = IdentityMonitor(supervisor: supervisor)
+	monitor.onChange = { identity in log("identity: \(identity?.status.rawValue ?? "none")") }
 	if let key = ProcessInfo.processInfo.environment["CYRUS_DEVICE_TEST_LINK_KEY"] {
-		supervisor.link(authKey: key) { outcome in log("headless link outcome: \(outcome)") }
+		supervisor.link(authKey: key) { outcome in
+			log("headless link outcome: \(outcome)")
+			monitor.rearm(); monitor.refreshFromHosted(force: true)
+		}
 	} else {
 		supervisor.start()
 	}
+	monitor.start()
 	var signalSources: [DispatchSourceSignal] = []
 	// SIGHUP: re-read the persisted environment selection and switch to it
 	// (what the menu does), so switching is testable without a GUI.
@@ -954,6 +1051,7 @@ if args.contains("--runtime-agent") || args.contains("--legacy-runtime-agent") {
 		// The selection file already names the target; never rewrite it here.
 		supervisor.switchEnvironment(from: selected, to: target)
 		selected = target
+		monitor.rearm(); monitor.refreshFromHosted(force: true)
 	}
 	hup.resume()
 	signalSources.append(hup)

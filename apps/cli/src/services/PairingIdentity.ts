@@ -174,6 +174,7 @@ export async function refreshIdentity(
 	cyrusHome: string,
 	fetchImpl: typeof fetch = fetch,
 	now: () => Date = () => new Date(),
+	confirmDelayMs = 1_500,
 ): Promise<RefreshOutcome> {
 	const env = readEnv(cyrusHome);
 	const apiKey = env.CYRUS_API_KEY;
@@ -198,9 +199,8 @@ export async function refreshIdentity(
 			hostedUrl,
 			updatedAt: now().toISOString(),
 		});
-	let response: Response;
-	try {
-		response = await fetchImpl(`${hostedUrl}/api/devices/identity`, {
+	const request = () =>
+		fetchImpl(`${hostedUrl}/api/devices/identity`, {
 			headers: {
 				Authorization: `Bearer ${apiKey}`,
 				"X-Cyrus-Team-Id": teamId,
@@ -208,20 +208,29 @@ export async function refreshIdentity(
 			},
 			signal: AbortSignal.timeout(10_000),
 		});
+	const isJson = (r: Response) =>
+		(r.headers.get("content-type") ?? "").includes("application/json");
+	let response: Response;
+	try {
+		response = await request();
+		// Revocation stops the runtime and blocks restarts, so confirm a 401
+		// with one more request before acting on it. Anything else on the
+		// second try (503, HTML, network) is treated as temporary.
+		if (isJson(response) && response.status === 401) {
+			await new Promise((r) => setTimeout(r, confirmDelayMs));
+			response = await request();
+		}
 	} catch {
 		write("stale", previous?.identity ?? null);
 		return "stale";
 	}
 	// Only the JSON API counts. A UI route answering 200 text/html (seen on a
 	// staging build without the endpoint) is not an identity.
-	const isJson = (response.headers.get("content-type") ?? "").includes(
-		"application/json",
-	);
-	if (isJson && response.status === 401) {
+	if (isJson(response) && response.status === 401) {
 		write("revoked", null);
 		return "revoked";
 	}
-	if (isJson && response.status === 200) {
+	if (isJson(response) && response.status === 200) {
 		const body = (await response.json().catch(() => null)) as {
 			success?: boolean;
 			device?: unknown;
