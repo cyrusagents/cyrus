@@ -6,7 +6,7 @@ This changelog documents internal development changes, refactors, tooling update
 
 ### Added
 
-- Runtime support for the Cyrus for Mac app ([cyrusagents/cyrus-macos](https://github.com/cyrusagents/cyrus-macos)). The changes are inert unless a host opts in:
+- Runtime support for the Cyrus for Mac app (built in a separate, private repository). The changes are inert unless a host opts in:
   - **Compiled-binary support:** a build-time version define (`CYRUS_BUILD_VERSION`), an override for runtime assets (`CYRUS_RUNTIME_ASSETS_DIR`), and a path for the Claude Code executable (`CYRUS_CLAUDE_CODE_EXECUTABLE`), used by the runner and by session warm-up.
   - **One runtime per home:** a lock and readiness record in `<home>/runtime.json`.
   - **Pairing identity:** `<home>/pairing.json` stores what Hosted reports (CYHOST-1574 `config.device`/`config.team`), and the private `cyrus __refresh-identity` keeps it current. A 401 counts as revocation only after a second request confirms it.
