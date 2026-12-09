@@ -645,6 +645,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
 		}
 		linkModel.onOpenLog = { [weak self] in self?.openLog() }
+		linkWindow.onVisibilityChange = { [weak self] shown in
+			guard let self else { return }
+			log("window \(shown ? "shown" : "closed"); runtime \(self.supervisor.state)")
+		}
 		linkModel.environmentBadge = HostedEnvironment.current.badge
 		rebuildEnvironmentMenu()
 		refreshLoginItem()
@@ -663,8 +667,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	func checkMenuBarVisibility() {
 		let window = statusItem.button?.window
 		let onScreen = window.map { w in NSScreen.screens.contains { $0.frame.intersects(w.frame) } } ?? false
-		let visible = statusItem.isVisible && onScreen && (window?.occlusionState.contains(.visible) ?? false)
-		log("menu bar item visible=\(visible) (isVisible=\(statusItem.isVisible) onScreen=\(onScreen))")
+		let probed = statusItem.isVisible && onScreen && (window?.occlusionState.contains(.visible) ?? false)
+		// QA only: force the fallback so its UI can be captured live. This does
+		// not prove detection of a genuinely hidden/blocked item.
+		let forced = ProcessInfo.processInfo.environment["CYRUS_DEVICE_QA_FORCE_MENUBAR_HIDDEN"] == "1"
+		let visible = probed && !forced
+		log("menu bar item visible=\(visible) probed=\(probed)\(forced ? " (QA forced hidden)" : "") isVisible=\(statusItem.isVisible) onScreen=\(onScreen) frame=\(window.map { NSStringFromRect($0.frame) } ?? "none") occlusionVisible=\(window?.occlusionState.contains(.visible) ?? false)")
 		linkModel.menuBarHidden = !visible
 		if !visible { linkWindow.show(splash: false) }
 	}

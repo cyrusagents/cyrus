@@ -597,6 +597,8 @@ final class LinkWindowController: NSObject, NSWindowDelegate {
 	private var window: NSWindow?
 	private var keyMonitor: Any?
 	let model: LinkModel
+	/// For QA evidence in the log: window shown (true) or closed (false).
+	var onVisibilityChange: ((Bool) -> Void)?
 
 	init(model: LinkModel) {
 		self.model = model
@@ -636,6 +638,7 @@ final class LinkWindowController: NSObject, NSWindowDelegate {
 		}
 		NSApp.activate(ignoringOtherApps: true)
 		window?.makeKeyAndOrderFront(nil)
+		onVisibilityChange?(true)
 	}
 
 	/// Closing only hides the window; Cyrus keeps running.
@@ -644,6 +647,7 @@ final class LinkWindowController: NSObject, NSWindowDelegate {
 		keyMonitor = nil
 		window = nil
 		if case .linked = model.phase { model.phase = .linked(justNow: false) }
+		onVisibilityChange?(false)
 	}
 }
 

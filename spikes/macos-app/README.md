@@ -327,6 +327,33 @@ How the selection behaves:
 
 ## Manual checks still needed (GUI session, spare macOS account)
 
+**Status at `beec6d98`:** independent QA passed the real app's linking states,
+port-blocked/Retry, Quit cleanup, environment isolation/switch/relaunch,
+mismatch rejection and Git `credential fill` without Node.
+
+**Still open:**
+- paired screenshots of the menu-bar icon with its menu closed and open
+- login registration plus an actual sign-out/sign-in
+- the fallback under a genuinely hidden or blocked item
+- visible Close/Done dismissal
+
+**Blocker:** neither this agent session nor the reviewer has a disposable GUI
+account. This session is `Background` (no `gui/<uid>` domain), screen capture
+fails, and creating an account needs admin rights it does not have.
+
+`tests/gui-qa.sh` turns the remaining checks into a short guided run on a
+disposable GUI account:
+- It refuses non-GUI sessions and any account with an existing pairing.
+- It pre-pairs an offline loopback fixture (no tunnel token, no Hosted
+  contact).
+- It records evidence from the log: launch-at-login detection, "window
+  shown/closed" with the runtime state, and the menu-bar probe's raw values.
+- `CYRUS_DEVICE_QA_FORCE_MENUBAR_HIDDEN=1` forces the fallback so its UI can
+  be captured. That proves the fallback renders and works, **not** that
+  detection catches a genuinely blocked item. For that, turn Cyrus off in
+  System Settings › Menu Bar.
+
+
 1. Install `Cyrus.app` in `/Applications` with the normal identity
    (`com.atcyrus.device`). Launch it, and note whether the menu-bar icon
    appears; relaunch and note again. If it is hidden, confirm the banner
