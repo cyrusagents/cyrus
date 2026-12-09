@@ -333,44 +333,45 @@ struct LinkRootView: View {
 	var renderTime: Double?
 	@State private var splashStart = Date()
 
+	/// The window sizes itself to this view: fixed width, height from content
+	/// (never less than `minHeight`). The environment badge is part of the
+	/// layout flow above the content, so the two can never overlap (an
+	/// overlay on a fixed-height window collided with taller linked states).
+	static let width: CGFloat = 380
+	static let minHeight: CGFloat = 460
+
 	var body: some View {
-		ZStack {
-			if !model.splashDone {
-				if let t = renderTime {
-					splash(SplashTiming(reduceMotion: model.reduceMotion).frame(at: t))
-				} else {
-					TimelineView(.animation) { ctx in
-						let timing = SplashTiming(reduceMotion: model.reduceMotion)
-						let t = ctx.date.timeIntervalSince(splashStart)
-						splash(timing.frame(at: t))
-							.onChange(of: t >= timing.total) { finished in
-								if finished { model.splashDone = true }
-							}
-					}
-				}
-			} else {
-				content.transition(.opacity)
-			}
-		}
-		.frame(width: 380, height: 560)
-		.overlay(alignment: .top) {
+		VStack(spacing: 0) {
 			if let badge = model.environmentBadge, model.splashDone {
-				VStack(spacing: 1) {
-					Text(badge.title)
-						.font(.system(size: 11, weight: .semibold))
-					Text(badge.detail)
-						.font(.system(size: 10))
-						.lineLimit(1)
-						.truncationMode(.middle)
-				}
-				.foregroundStyle(.orange)
-				.padding(.horizontal, 12).padding(.vertical, 4)
-				.background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.orange.opacity(0.12)))
-				.padding(.top, 30)
-				.accessibilityElement(children: .combine)
-				.accessibilityLabel("Non-production Hosted environment: \(badge.title), \(badge.detail)")
+				EnvironmentBadgeView(badge: badge)
+					.padding(.top, 36) // clears the transparent title bar's buttons
+					.transition(.opacity)
 			}
+			ZStack {
+				if !model.splashDone {
+					if let t = renderTime {
+						splash(SplashTiming(reduceMotion: model.reduceMotion).frame(at: t))
+					} else {
+						TimelineView(.animation) { ctx in
+							let timing = SplashTiming(reduceMotion: model.reduceMotion)
+							let t = ctx.date.timeIntervalSince(splashStart)
+							splash(timing.frame(at: t))
+								.onChange(of: t >= timing.total) { finished in
+									if finished { model.splashDone = true }
+								}
+						}
+					}
+				} else {
+					content.transition(.opacity)
+				}
+			}
+			.frame(maxWidth: .infinity, maxHeight: .infinity)
+			.padding(.top, model.environmentBadge != nil && model.splashDone ? 20 : 44)
+			.padding(.bottom, 28)
 		}
+		.frame(width: Self.width)
+		.frame(minHeight: Self.minHeight)
+		.fixedSize(horizontal: false, vertical: true)
 		.background(Color(nsColor: .windowBackgroundColor))
 		.contentShape(Rectangle())
 		.onTapGesture { model.skipSplash() }
@@ -545,6 +546,29 @@ struct LinkedView: View {
 	}
 }
 
+/// Non-production Hosted environment, as two lines.
+struct EnvironmentBadgeView: View {
+	let badge: EnvironmentBadge
+
+	var body: some View {
+		VStack(spacing: 1) {
+			Text(badge.title)
+				.font(.system(size: 11, weight: .semibold))
+			Text(badge.detail)
+				.font(.system(size: 10))
+				.lineLimit(1)
+				.truncationMode(.middle)
+		}
+		.foregroundStyle(.orange)
+		.padding(.horizontal, 12).padding(.vertical, 4)
+		.background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.orange.opacity(0.12)))
+		// Hug the text; long preview hosts truncate in the middle instead.
+		.frame(maxWidth: LinkRootView.width - 88)
+		.accessibilityElement(children: .combine)
+		.accessibilityLabel("Non-production Hosted environment: \(badge.title), \(badge.detail)")
+	}
+}
+
 /// What this Mac is linked as, one fact per line.
 struct IdentityRows: View {
 	let identity: LinkIdentity?
@@ -694,7 +718,7 @@ final class LinkWindowController: NSObject, NSWindowDelegate {
 
 	static func makeWindow(rootView: some View) -> NSWindow {
 		let window = NSWindow(
-			contentRect: NSRect(x: 0, y: 0, width: 380, height: 560),
+			contentRect: NSRect(x: 0, y: 0, width: LinkRootView.width, height: LinkRootView.minHeight),
 			styleMask: [.titled, .closable, .fullSizeContentView],
 			backing: .buffered, defer: false)
 		window.titlebarAppearsTransparent = true
@@ -702,7 +726,11 @@ final class LinkWindowController: NSObject, NSWindowDelegate {
 		window.isMovableByWindowBackground = true
 		window.isReleasedWhenClosed = false
 		window.title = "Cyrus"
-		window.contentView = NSHostingView(rootView: rootView)
+		let host = NSHostingView(rootView: rootView)
+		// The window follows the SwiftUI content's size (height grows with the
+		// linked state's rows instead of clipping or overlapping).
+		host.sizingOptions = [.intrinsicContentSize, .minSize, .maxSize]
+		window.contentView = host
 		return window
 	}
 
@@ -750,6 +778,9 @@ enum StateRenderer {
 		let window = LinkWindowController.makeWindow(rootView: view)
 		window.appearance = NSAppearance(named: appearance)
 		let host = window.contentView!
+		host.layoutSubtreeIfNeeded()
+		// Size like the live window: to the content's fitting size.
+		window.setContentSize(host.fittingSize)
 		host.layoutSubtreeIfNeeded()
 		let size = host.bounds.size
 		let rep = NSBitmapImageRep(
@@ -803,6 +834,42 @@ enum StateRenderer {
 			}
 			state("11-staging-form") {
 				$0.environmentBadge = HostedEnvironment.staging.badge
+			}
+			// Worst case for layout: non-production badge + linked + all identity
+			// rows + a status with detail + the hidden-menu-bar banner.
+			state("14-staging-linked-worst-case") {
+				$0.phase = .linked(justNow: true)
+				$0.environmentBadge = HostedEnvironment.staging.badge
+				$0.identity = LinkIdentity(kind: "personal", deviceName: "Fixture Mac Studio", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.runtime = RuntimeSummary(.restarting(attempt: 2, reason: "Cloudflare tunnel failed to start"), linked: true)
+				$0.launchAtLogin = .requiresApproval
+				$0.menuBarHidden = true
+			}
+			state("15-staging-linked-typical") {
+				$0.phase = .linked(justNow: true)
+				$0.environmentBadge = HostedEnvironment.staging.badge
+				$0.identity = LinkIdentity(kind: "personal", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
+			}
+			state("16-long-preview-url") {
+				$0.phase = .linked(justNow: true)
+				$0.environmentBadge = HostedEnvironment.custom(URL(string: "https://cyrus-preview-cypack-1682-macos-app-device-linking-identity.vercel.app")!).badge
+				$0.identity = LinkIdentity(kind: "shared", deviceName: "Shared machine", teamName: "Fixture Team With A Rather Long Name Inc.")
+				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
+			}
+			state("17-custom-linked-banner") {
+				$0.phase = .linked(justNow: true)
+				$0.environmentBadge = HostedEnvironment.custom(URL(string: "https://cyrus-preview-my-branch.vercel.app")!).badge
+				$0.identity = LinkIdentity(kind: "personal", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
+				$0.menuBarHidden = true
+			}
+			state("18-staging-linked-banner") {
+				$0.phase = .linked(justNow: true)
+				$0.environmentBadge = HostedEnvironment.staging.badge
+				$0.identity = LinkIdentity(kind: "personal", ownerName: "Fixture Owner", teamName: "Fixture Team")
+				$0.runtime = RuntimeSummary(.ready(pid: 1), linked: true)
+				$0.menuBarHidden = true
 			}
 			state("13-linked-kind-not-reported") {
 				$0.phase = .linked(justNow: false)
