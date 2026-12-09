@@ -390,13 +390,13 @@ struct LinkedView: View {
 			.opacity(shown ? 1 : 0)
 			.padding(.bottom, 20)
 
-			Text(justNow ? "This Mac is linked" : "Cyrus is running")
+			Text("This Mac is linked")
 				.font(.system(size: 20, weight: .semibold))
 				.tracking(-0.3)
 				.padding(.bottom, 6)
 			Text(justNow
-				? "Cyrus is running. You can close this window.\nStatus lives in the menu bar."
-				: "This Mac is linked. Status and controls\nlive in the menu bar.")
+				? "You can close this window.\nRuntime status lives in the menu bar."
+				: "Runtime status and controls\nlive in the menu bar.")
 				.font(.system(size: 13))
 				.foregroundStyle(.secondary)
 				.multilineTextAlignment(.center)
