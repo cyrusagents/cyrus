@@ -1,6 +1,6 @@
 {
 	"name": "cyrus-claude-runner",
-	"version": "0.2.87-test.6",
+	"version": "0.2.87-test.7",
 	"description": "Claude CLI execution wrapper for Cyrus",
 	"repository": {
 		"type": "git",
