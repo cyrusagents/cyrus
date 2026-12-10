@@ -18,4 +18,9 @@ The test-channel workflow creates no git tag or GitHub release and is required t
 
 ## Publication evidence
 
-Publication is pending the immutable candidate commit and OIDC workflow. This section will be updated with the workflow and registry evidence without changing the published candidate SHA.
+- Immutable candidate commit: [`48cce784fb2f17f17c6b5842a93d0bad0aab4d6c`](https://github.com/cyrusagents/cyrus/commit/48cce784fb2f17f17c6b5842a93d0bad0aab4d6c).
+- OIDC test-channel workflow: [run 48495248392](https://github.com/cyrusagents/cyrus/actions/runs/48495248392), successful after retrying the failed publisher jobs.
+- The first publisher pass uploaded all 18 packages, but npm briefly returned 404 for the new `cyrus-opencode-runner` tarball through the integrity deadline. The recovery pass treated the existing versions as immutable, verified their registry metadata and tarballs, and completed every clean-install matrix job.
+- Every public package's `test` dist-tag resolves to `0.2.87-test.7`; stable `latest` tags remain unchanged (`0.2.86` for `cyrus-core`, runners, and CLI).
+- Clean installs passed with npm 10 on Node 22, npm 11 on Node 24, and npm 12 on Node 24.
+- Hosted consumes the exact candidate through [`cyrus-core@0.2.87-test.7`](https://www.npmjs.com/package/cyrus-core/v/0.2.87-test.7) in [cyrus-hosted#1598](https://github.com/cyrusagents/cyrus-hosted/pull/1598).
