@@ -12,6 +12,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GitHubTokenStore } from "cyrus-core";
 import {
+	applyScopedGitCredentialEnv,
+	gitCredentialMode,
+} from "../managedGitHubAuth.js";
+import {
 	type ApiResponse,
 	type GitHubTokensPayload,
 	GitHubTokensPayloadSchema,
@@ -71,6 +75,19 @@ export function ensureGhTokenResolver(cyrusHome: string): string {
  * Returns the absolute path of the installed helper script.
  */
 export function ensureGitHubCredentialHelper(cyrusHome: string): string {
+	const mode = gitCredentialMode();
+	if (mode === "personal") {
+		// Explicit opt-in: Cyrus-launched Git uses the user's own credentials.
+		return "";
+	}
+	if (mode === "scoped") {
+		// Never touch ~/.gitconfig and never require Node: scope the compiled
+		// binary's `__git-credential` subcommand to Git processes Cyrus launches.
+		writeFileSync(join(cyrusHome, "github-auth-managed"), "1\n", {
+			mode: 0o600,
+		});
+		return applyScopedGitCredentialEnv(cyrusHome);
+	}
 	ensureManagedAuthPolicy(cyrusHome);
 	const scriptDir = join(cyrusHome, "scripts");
 	const scriptDest = join(scriptDir, "git-credential-cyrus.cjs");
@@ -200,6 +217,20 @@ export async function handleGitHubTokens(
 			success: false,
 			error: "Failed to configure git credential helper",
 			details: error instanceof Error ? error.message : String(error),
+		};
+	}
+
+	if (gitCredentialMode() !== "global") {
+		// Scoped/personal hosts (the macOS app) do not install the Node-based gh
+		// resolver; a separate `gh` entry point is a follow-up.
+		return {
+			success: true,
+			message: "GitHub installation tokens updated successfully",
+			data: {
+				tokensCount: payload.tokens.length,
+				ghAuthConfigured: false,
+				ghResolverInstalled: false,
+			},
 		};
 	}
 

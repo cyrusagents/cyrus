@@ -4,6 +4,7 @@ export {
 } from "./CloudflareTunnelClient.js";
 export {
 	ConfigApiClient,
+	type ConfigApiResponse,
 	DEFAULT_CYRUS_APP_URL,
 	type DeviceMetadata,
 	getCyrusAppUrl,

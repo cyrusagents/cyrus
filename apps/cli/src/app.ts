@@ -10,20 +10,52 @@ import dotenv from "dotenv";
 import { Application } from "./Application.js";
 import { AuthCommand } from "./commands/AuthCommand.js";
 import { CheckTokensCommand } from "./commands/CheckTokensCommand.js";
+import { runGitCredentialHelper } from "./commands/GitCredentialHelper.js";
 import { RefreshTokenCommand } from "./commands/RefreshTokenCommand.js";
 import { SelfAddRepoCommand } from "./commands/SelfAddRepoCommand.js";
 import { SelfAuthCommand } from "./commands/SelfAuthCommand.js";
 import { StartCommand } from "./commands/StartCommand.js";
 import { createErrorReporter } from "./services/createErrorReporter.js";
+import { REFRESH_EXIT, refreshIdentity } from "./services/PairingIdentity.js";
+
+// Private Git credential helper entry point. Dispatch before env preload,
+// Sentry and commander so Git sees nothing but credential protocol output.
+if (process.argv[2] === "__git-credential") {
+	process.exit(runGitCredentialHelper(process.argv.slice(3)));
+}
+
+// Private identity refresh for hosts such as the macOS app:
+// `cyrus __refresh-identity --cyrus-home <home>`. Reads that home's own
+// pairing credentials, updates <home>/pairing.json, prints one status word.
+if (process.argv[2] === "__refresh-identity") {
+	const i = process.argv.indexOf("--cyrus-home");
+	const home =
+		i > 0 && process.argv[i + 1]
+			? resolve(process.argv[i + 1]!)
+			: join(homedir(), ".cyrus");
+	const outcome = await refreshIdentity(home);
+	process.stdout.write(`${outcome}\n`);
+	process.exit(REFRESH_EXIT[outcome]);
+}
 
 // Get the directory of the current module for reading package.json
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 // Read package.json to get the actual version
-// When compiled, this is in dist/src/, so we need to go up two levels
-const packageJsonPath = resolve(__dirname, "..", "..", "package.json");
-const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8"));
+// When compiled, this is in dist/src/, so we need to go up two levels.
+// A `bun build --compile` single binary has no package.json on disk; its
+// build injects the version with
+// `--define process.env.CYRUS_BUILD_VERSION='"x.y.z"'` instead.
+function readPackageVersion(): { version: string } {
+	const buildVersion = process.env.CYRUS_BUILD_VERSION;
+	if (buildVersion) {
+		return { version: buildVersion };
+	}
+	const packageJsonPath = resolve(__dirname, "..", "..", "package.json");
+	return JSON.parse(readFileSync(packageJsonPath, "utf-8"));
+}
+const packageJson = readPackageVersion();
 
 // Pre-load env vars from the resolved .env file before initialising Sentry, so
 // that CYRUS_SENTRY_DISABLED / CYRUS_SENTRY_DSN take effect on the first run.
@@ -69,9 +101,15 @@ program
 
 // Auth command
 program
-	.command("auth <auth-key>")
-	.description("Authenticate with Cyrus using auth key")
-	.action(async (authKey: string) => {
+	.command("auth [auth-key]")
+	.description(
+		"Authenticate with Cyrus using auth key (or CYRUS_AUTH_KEY, which keeps it out of the process list)",
+	)
+	.option(
+		"--no-start",
+		"Save the pairing and exit without starting Cyrus (for supervisors that start it themselves)",
+	)
+	.action(async (authKey: string | undefined, cmdOpts: { start: boolean }) => {
 		const opts = program.opts();
 		const app = new Application(
 			opts.cyrusHome,
@@ -79,7 +117,10 @@ program
 			packageJson.version,
 			errorReporter,
 		);
-		await new AuthCommand(app).execute([authKey]);
+		const key = authKey ?? process.env.CYRUS_AUTH_KEY ?? "";
+		await new AuthCommand(app).execute(
+			cmdOpts.start ? [key] : [key, "--no-start"],
+		);
 	});
 
 // Check tokens command

@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import {
 	type BaseBranchResolution,
 	type Comment,
@@ -15,6 +14,7 @@ import {
 	type WebhookComment,
 } from "cyrus-core";
 import type { GitService } from "./GitService.js";
+import { getEdgeWorkerAssetsRoot } from "./runtimeAssets.js";
 
 /**
  * Dependencies required by the PromptBuilder
@@ -103,9 +103,11 @@ export class PromptBuilder {
 		// load orchestrator system prompt directly
 		if (!anyRepoHasLabelPrompts && hasHardcodedOrchestratorLabel) {
 			try {
-				const __filename = fileURLToPath(import.meta.url);
-				const __dirname = dirname(__filename);
-				const promptPath = join(__dirname, "..", "prompts", "orchestrator.md");
+				const promptPath = join(
+					getEdgeWorkerAssetsRoot(),
+					"prompts",
+					"orchestrator.md",
+				);
 				const promptContent = await readFile(promptPath, "utf-8");
 				this.logger.debug(
 					`Using orchestrator system prompt (hardcoded rule) for labels: ${labels.join(", ")}`,
@@ -206,11 +208,8 @@ export class PromptBuilder {
 
 		if (hasGraphiteLabel && hasOrchestratorLabel) {
 			try {
-				const __filename = fileURLToPath(import.meta.url);
-				const __dirname = dirname(__filename);
 				const promptPath = join(
-					__dirname,
-					"..",
+					getEdgeWorkerAssetsRoot(),
 					"prompts",
 					"graphite-orchestrator.md",
 				);
@@ -265,11 +264,8 @@ export class PromptBuilder {
 
 			if (matchesLabel) {
 				try {
-					const __filename = fileURLToPath(import.meta.url);
-					const __dirname = dirname(__filename);
 					const promptPath = join(
-						__dirname,
-						"..",
+						getEdgeWorkerAssetsRoot(),
 						"prompts",
 						`${promptType}.md`,
 					);
@@ -329,9 +325,10 @@ export class PromptBuilder {
 
 		try {
 			// Load the label-based prompt template
-			const __filename = fileURLToPath(import.meta.url);
-			const __dirname = dirname(__filename);
-			const templatePath = resolve(__dirname, "../label-prompt-template.md");
+			const templatePath = resolve(
+				getEdgeWorkerAssetsRoot(),
+				"label-prompt-template.md",
+			);
 
 			this.logger.debug(`Loading label prompt template from: ${templatePath}`);
 			const template = await readFile(templatePath, "utf-8");
@@ -769,11 +766,9 @@ Focus on addressing the specific request in the mention. You can use the Linear 
 
 			// If no custom template, use the standard issue assigned user prompt template
 			if (!templatePath) {
-				const __filename = fileURLToPath(import.meta.url);
-				const __dirname = dirname(__filename);
 				templatePath = resolve(
-					__dirname,
-					"../prompts/standard-issue-assigned-user-prompt.md",
+					getEdgeWorkerAssetsRoot(),
+					"prompts/standard-issue-assigned-user-prompt.md",
 				);
 			}
 
@@ -1280,11 +1275,8 @@ ${reply.body}
 	 * Load shared instructions that get appended to all system prompts
 	 */
 	async loadSharedInstructions(): Promise<string> {
-		const __filename = fileURLToPath(import.meta.url);
-		const __dirname = dirname(__filename);
 		const instructionsPath = join(
-			__dirname,
-			"..",
+			getEdgeWorkerAssetsRoot(),
 			"prompts",
 			"todolist-system-prompt-extension.md",
 		);

@@ -7,8 +7,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Application } from "../Application.js";
+import {
+	EXIT_ALREADY_RUNNING,
+	RuntimeState,
+} from "../services/RuntimeState.js";
 
 const { getConfig, start } = vi.hoisted(() => ({
 	getConfig: vi.fn(),
@@ -91,6 +95,7 @@ describe("auth preserves credentials and replaces pairing settings", () => {
 		});
 		const app = {
 			cyrusHome: home,
+			runtimeState: new RuntimeState(home),
 			logger: { success: vi.fn(), error: vi.fn(), divider: vi.fn() },
 		} as unknown as Application;
 		await new AuthCommand(app).execute(["fixture-auth"]);
@@ -118,5 +123,100 @@ describe("auth preserves credentials and replaces pairing settings", () => {
 		if (serverPort === undefined)
 			expect(env).not.toContain("CYRUS_SERVER_PORT");
 		else expect(env).toContain("CYRUS_SERVER_PORT=19119\n");
+	});
+});
+
+describe("auth refuses while another runtime owns the home", () => {
+	it("exits without contacting Hosted or touching .env", async () => {
+		const home = mkdtempSync(join(tmpdir(), "cyrus-auth-lock-"));
+		homes.push(home);
+		writeFileSync(join(home, ".env"), "CYRUS_API_KEY=existing\n");
+		// Another runtime holds this home's lock.
+		const holder = new RuntimeState(home);
+		expect((await holder.acquire("other")).acquired).toBe(true);
+		onTestFinished(() => holder.release());
+		const exit = vi.spyOn(process, "exit").mockImplementation((() => {
+			throw new Error("exit");
+		}) as never);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const app = {
+			cyrusHome: home,
+			runtimeState: new RuntimeState(home),
+			logger: { success: vi.fn(), error: vi.fn(), divider: vi.fn() },
+		} as unknown as Application;
+		await expect(
+			new AuthCommand(app).execute(["fixture-auth"]),
+		).rejects.toThrow("exit");
+		expect(exit).toHaveBeenCalledWith(EXIT_ALREADY_RUNNING);
+		expect(getConfig).not.toHaveBeenCalled();
+		expect(readFileSync(join(home, ".env"), "utf8")).toBe(
+			"CYRUS_API_KEY=existing\n",
+		);
+	});
+});
+
+describe("auth --no-start", () => {
+	it("saves the pairing and exits 0 without starting the runtime", async () => {
+		const home = mkdtempSync(join(tmpdir(), "cyrus-auth-nostart-"));
+		homes.push(home);
+		for (const name of ["CLOUDFLARE_TOKEN", "CYRUS_API_KEY", "CYRUS_APP_URL"])
+			vi.stubEnv(name, undefined);
+		getConfig.mockResolvedValue({
+			success: true,
+			config: { cloudflareToken: "fixture-tunnel", apiKey: "fixture-api" },
+		});
+		const exit = vi
+			.spyOn(process, "exit")
+			.mockImplementation((() => undefined) as never);
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const app = {
+			cyrusHome: home,
+			runtimeState: new RuntimeState(home),
+			logger: { success: vi.fn(), error: vi.fn(), divider: vi.fn() },
+		} as unknown as Application;
+		await new AuthCommand(app).execute(["fixture-auth", "--no-start"]);
+		expect(exit).toHaveBeenCalledWith(0);
+		expect(start).not.toHaveBeenCalled();
+		expect(readFileSync(join(home, ".env"), "utf8")).toContain(
+			"CLOUDFLARE_TOKEN=fixture-tunnel",
+		);
+		// Today's Hosted reports no kind: it is recorded as unknown, not guessed.
+		expect(
+			JSON.parse(readFileSync(join(home, "pairing.json"), "utf8")),
+		).toMatchObject({ status: "unknown", identity: null });
+		expect(statSync(join(home, "pairing.json")).mode & 0o777).toBe(0o600);
+	});
+
+	it("records the identity Hosted reports (exact configPersonal body)", async () => {
+		const home = mkdtempSync(join(tmpdir(), "cyrus-auth-identity-"));
+		homes.push(home);
+		for (const name of ["CLOUDFLARE_TOKEN", "CYRUS_API_KEY", "CYRUS_APP_URL"])
+			vi.stubEnv(name, undefined);
+		const fixture = JSON.parse(
+			readFileSync(
+				join(__dirname, "../../test/fixtures/paired-device-identity.json"),
+				"utf8",
+			),
+		);
+		getConfig.mockResolvedValue(fixture.configPersonal);
+		vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const app = {
+			cyrusHome: home,
+			runtimeState: new RuntimeState(home),
+			logger: { success: vi.fn(), error: vi.fn(), divider: vi.fn() },
+		} as unknown as Application;
+		await new AuthCommand(app).execute(["fixture-auth", "--no-start"]);
+		const record = JSON.parse(readFileSync(join(home, "pairing.json"), "utf8"));
+		expect(record).toMatchObject({
+			status: "current",
+			source: "pairing",
+			identity: {
+				kind: "personal",
+				ownerEmail: "owner@example.com",
+				teamName: "Fixture Team",
+			},
+		});
+		expect(JSON.stringify(record)).not.toContain("fixture-api-key");
 	});
 });

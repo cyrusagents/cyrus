@@ -11,6 +11,7 @@ import dotenv from "dotenv";
 import { DEFAULT_SERVER_PORT, parsePort } from "./config/constants.js";
 import { ConfigService } from "./services/ConfigService.js";
 import { Logger } from "./services/Logger.js";
+import { RuntimeState } from "./services/RuntimeState.js";
 import { WorkerService } from "./services/WorkerService.js";
 import { getDefaultReposDir } from "./utils/getDefaultReposDir.js";
 import { getDefaultWorktreesDir } from "./utils/getDefaultWorktreesDir.js";
@@ -25,6 +26,8 @@ export class Application {
 	public readonly logger: Logger;
 	public readonly version: string;
 	public readonly errorReporter: ErrorReporter;
+	/** Per-home runtime lock and readiness record (`<cyrusHome>/runtime.json`). */
+	public readonly runtimeState: RuntimeState;
 	private envWatcher?: ReturnType<typeof watch>;
 	private configWatcher?: ReturnType<typeof watch>;
 	private isInSetupWaitingMode = false;
@@ -45,6 +48,10 @@ export class Application {
 
 		// Error reporter (Sentry or noop). Injected so tests can supply a fake.
 		this.errorReporter = errorReporter;
+
+		this.runtimeState = new RuntimeState(cyrusHome);
+		// Last-resort cleanup if the process exits without shutdown().
+		process.on("exit", () => this.runtimeState.release());
 
 		// Determine the env file path: use custom path if provided, otherwise default to ~/.cyrus/.env
 		this.envFilePath = customEnvPath || join(cyrusHome, ".env");
@@ -316,9 +323,11 @@ export class Application {
 	}
 
 	/**
-	 * Handle graceful shutdown
+	 * Handle graceful shutdown.
+	 * @param exitCode Process exit code. Pass non-zero for failed starts so
+	 *   supervisors (launchd KeepAlive, systemd, pm2) see the failure.
 	 */
-	async shutdown(): Promise<void> {
+	async shutdown(exitCode = 0): Promise<void> {
 		// Close .env file watcher
 		if (this.envWatcher) {
 			this.envWatcher.close();
@@ -329,12 +338,15 @@ export class Application {
 			this.configWatcher.close();
 		}
 
+		this.runtimeState.update({ phase: "stopping" });
+
 		await this.worker.stop();
 
 		// Flush any buffered Sentry events before exiting
 		await this.errorReporter.flush(2000).catch(() => false);
 
-		process.exit(0);
+		this.runtimeState.release();
+		process.exit(exitCode);
 	}
 
 	/**

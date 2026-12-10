@@ -21,9 +21,11 @@ import {
 import { getCyrusAppUrl } from "cyrus-cloudflare-tunnel-client";
 import { CodexRunner } from "cyrus-codex-runner";
 import {
+	applyScopedGitCredentialEnv,
 	ConfigUpdater,
 	ensureGhTokenResolver,
 	ensureGitHubCredentialHelper,
+	gitCredentialMode,
 } from "cyrus-config-updater";
 import type {
 	AgentActivityCreateInput,
@@ -688,10 +690,19 @@ export class EdgeWorker extends EventEmitter {
 		// sure the git credential helper and the per-invocation gh token
 		// resolver are wired up (idempotent). Covers the case where the
 		// process restarted after the helper config was wiped.
+		// Scoped hosts (macOS app): Cyrus-launched Git always goes through the
+		// managed helper, even before tokens arrive, so a personal GitHub
+		// identity is only ever used via the explicit `personal` mode.
+		if (gitCredentialMode() === "scoped") {
+			applyScopedGitCredentialEnv(this.cyrusHome);
+		}
 		if (existsSync(this.githubTokenStore.filePath)) {
 			try {
 				ensureGitHubCredentialHelper(this.cyrusHome);
-				ensureGhTokenResolver(this.cyrusHome);
+				// Scoped/personal hosts (macOS app) have no Node-based gh resolver.
+				if (gitCredentialMode() === "global") {
+					ensureGhTokenResolver(this.cyrusHome);
+				}
 				this.logger.info(
 					"✅ GitHub auth scripts configured from existing token store",
 				);
@@ -7603,6 +7614,11 @@ ${input.userComment}
 							settingSources: ["user", "project", "local"],
 							permissionMode: "default",
 							strictMcpConfig: this.config.strictMcpConfig ?? true,
+							// Same override ClaudeRunner honours, for packaged (compiled) hosts.
+							...(process.env.CYRUS_CLAUDE_CODE_EXECUTABLE?.trim() && {
+								pathToClaudeCodeExecutable:
+									process.env.CYRUS_CLAUDE_CODE_EXECUTABLE.trim(),
+							}),
 							// CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is intentionally not set here;
 							// see CYPACK-1108 and ClaudeRunner.start() for context.
 							env: buildBaseSessionEnv(),

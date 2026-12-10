@@ -1,7 +1,12 @@
 {
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
 	"files": {
-		"includes": ["**", "!**/dist-electron", "!**/.cursor"]
+		"includes": [
+			"**",
+			"!**/dist-electron",
+			"!**/.cursor",
+			"!apps/cli/test/fixtures"
+		]
 	},
 	"linter": {
 		"rules": {

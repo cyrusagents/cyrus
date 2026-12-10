@@ -43,7 +43,10 @@ export type {
 	IssueRunnerConfigInput,
 } from "./RunnerConfigBuilder.js";
 export { RunnerConfigBuilder } from "./RunnerConfigBuilder.js";
-export { SharedApplicationServer } from "./SharedApplicationServer.js";
+export {
+	PortInUseError,
+	SharedApplicationServer,
+} from "./SharedApplicationServer.js";
 export { SkillsPluginResolver } from "./SkillsPluginResolver.js";
 export { SlackChatAdapter } from "./SlackChatAdapter.js";
 export type {
