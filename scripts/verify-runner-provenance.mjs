@@ -39,17 +39,17 @@ export const REQUIRED_PROVENANCE = {
 	},
 	installed: {
 		agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.337"],
-		apiSdk: ["@anthropic-ai/sdk", "1.18.0"],
-		core: ["cyrus-core", "0.2.87-test.6"],
+		apiSdk: ["@anthropic-ai/sdk", "1.19.0"],
+		core: ["cyrus-core", "0.2.87-test.7"],
 		native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.337"],
 		nativeClaudeCodeVersion: "2.1.337",
 		nativeExecutableSha256:
 			"75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f",
-		runner: ["cyrus-claude-runner", "0.2.87-test.6"],
+		runner: ["cyrus-claude-runner", "0.2.87-test.7"],
 	},
 	source: {
-		featureCommit: "c3f04bd94d265b8c403c610c7c895f5d43417c00",
-		pullRequest: 1652,
+		featureCommit: "15cafb149f018945ef53be0ed56126b973889b1d",
+		pullRequest: 1654,
 		repository: "cyrusagents/cyrus",
 	},
 };
@@ -66,7 +66,7 @@ const REQUIRED_TEST_RELEASE = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
-	version: "0.2.87-test.6",
+	version: "0.2.87-test.7",
 };
 
 function run(command, args, options = {}) {
