@@ -1,10 +1,10 @@
 # CYPACK-1673: installed configured-sandbox runtime for 0.2.87-test.3
 
-**Date:** 2026-12-02  
-**Reviewed behavior source:** `71c2e07874d6b5036ce79f392b795a5c41be1a21` ([cyrus#1640](https://github.com/cyrusagents/cyrus/pull/1640))  
-**PR head at verification:** `fc05d4f7be0f34d9db28a816f0c40ed0561d1c0c`  
-**Immutable candidate:** `7c284510ae10435850cda348213ef387b93042c8` (`cypack-1673-test-release`)  
-**Packages:** `cyrus-core@0.2.87-test.3`, `cyrus-claude-runner@0.2.87-test.3`
+- **Date:** 2026-12-02
+- **Reviewed behavior source:** `71c2e07874d6b5036ce79f392b795a5c41be1a21` ([cyrus#1640](https://github.com/cyrusagents/cyrus/pull/1640))
+- **PR head at verification:** `fc05d4f7be0f34d9db28a816f0c40ed0561d1c0c`
+- **Immutable candidate:** `7c284510ae10435850cda348213ef387b93042c8` (`cypack-1673-test-release`)
+- **Packages:** `cyrus-core@0.2.87-test.3`, `cyrus-claude-runner@0.2.87-test.3`
 
 ## Publication and provenance
 
