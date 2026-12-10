@@ -100,6 +100,48 @@ describe("AgentSessionManager stop-session behavior", () => {
 		);
 	});
 
+	it("marks fail-closed auto-mode success envelopes as errors", async () => {
+		await manager.completeSession(sessionId, {
+			type: "result",
+			subtype: "success",
+			duration_ms: 1,
+			duration_api_ms: 1,
+			is_error: true,
+			num_turns: 1,
+			result: "Automatic tool review did not produce a verdict.",
+			stop_reason: null,
+			total_cost_usd: 0,
+			usage: {
+				input_tokens: 1,
+				output_tokens: 1,
+				cache_creation_input_tokens: 0,
+				cache_read_input_tokens: 0,
+				cache_creation: null,
+			},
+			modelUsage: {},
+			permission_denials: [
+				{
+					tool_name: "Bash",
+					tool_use_id: "tool-auto-1",
+					tool_input: { command: "pwd" },
+					auto_mode_unchecked: "no_verdict",
+				},
+			],
+			uuid: "result-auto-mode",
+			session_id: "sdk-session",
+		} as any);
+
+		expect(manager.getSession(sessionId)?.status).toBe(
+			AgentSessionStatus.Error,
+		);
+		const errorActivity = postActivitySpy.mock.calls.find(
+			(call: any[]) => call[1]?.type === "error",
+		);
+		expect(errorActivity?.[1].body).toBe(
+			"Automatic tool review did not produce a verdict.",
+		);
+	});
+
 	it("posts actual error message to Linear for usage limit errors (not generic)", async () => {
 		const usageLimitError =
 			"You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Feb 16th, 2026 8:09 PM.";

@@ -12,8 +12,8 @@ onlyBuiltDependencies:
   - workerd
 
 overrides:
-  # Keep the security floor within the 2.x API used by the current telemetry SDKs.
-  '@opentelemetry/core': '>=2.8.0 <3'
+  # Keep the existing security floor within the 2.x API used by the current telemetry SDKs.
+  '@opentelemetry/core': '>=2.12.1 <3'
   uuid: '>=11.1.1'
   js-yaml: '>=5.2.2'
   shell-quote: '>=1.9.0'
@@ -27,6 +27,8 @@ overrides:
   hono: '>=4.13.5'
   '@hono/node-server': '>=2.0.5'
   '@opentelemetry/propagator-jaeger': '>=2.9.0'
+  # Current direct owners still admit the vulnerable cross-spawn range.
+  cross-spawn@<7.1.2: '>=7.1.2 <8'
   semver@>=7.0.0 <7.5.2: '>=7.5.2'
   esbuild@<=0.24.2: '>=0.25.0'
   # Current direct owners already allow these patched releases but have no compatible bump to refresh the stale locks.
