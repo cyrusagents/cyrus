@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Application } from "../Application.js";
 import {
 	EXIT_ALREADY_RUNNING,
@@ -131,11 +131,10 @@ describe("auth refuses while another runtime owns the home", () => {
 		const home = mkdtempSync(join(tmpdir(), "cyrus-auth-lock-"));
 		homes.push(home);
 		writeFileSync(join(home, ".env"), "CYRUS_API_KEY=existing\n");
-		// The parent process stands in for a live runtime holding the lock.
-		writeFileSync(
-			join(home, "runtime.json"),
-			JSON.stringify({ pid: process.ppid, phase: "ready" }),
-		);
+		// Another runtime holds this home's lock.
+		const holder = new RuntimeState(home);
+		expect((await holder.acquire("other")).acquired).toBe(true);
+		onTestFinished(() => holder.release());
 		const exit = vi.spyOn(process, "exit").mockImplementation((() => {
 			throw new Error("exit");
 		}) as never);

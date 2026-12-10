@@ -25,10 +25,13 @@ export class StartCommand extends BaseCommand {
 
 		// One runtime per Cyrus home: a second one would run a second tunnel
 		// connector with the same token and split webhook traffic.
-		const lock = this.app.runtimeState.acquire(this.app.version);
+		const lock = await this.app.runtimeState.acquire(this.app.version);
 		if (!lock.acquired) {
+			const who = lock.holder
+				? ` (pid ${lock.holder.pid}, ${lock.holder.phase} since ${lock.holder.startedAt})`
+				: "";
 			this.logger.error(
-				`Cyrus is already running for ${this.app.cyrusHome} (pid ${lock.holder.pid}, ${lock.holder.phase} since ${lock.holder.startedAt}). Stop it before starting another.`,
+				`Cyrus is already running for ${this.app.cyrusHome}${who}. Stop it before starting another.`,
 			);
 			process.exit(EXIT_ALREADY_RUNNING);
 		}

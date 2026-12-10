@@ -8,7 +8,7 @@ This changelog documents internal development changes, refactors, tooling update
 
 - Runtime support for the Cyrus for Mac app (built in a separate, private repository). The changes are inert unless a host opts in:
   - **Compiled-binary support:** a build-time version define (`CYRUS_BUILD_VERSION`), an override for runtime assets (`CYRUS_RUNTIME_ASSETS_DIR`), and a path for the Claude Code executable (`CYRUS_CLAUDE_CODE_EXECUTABLE`), used by the runner and by session warm-up.
-  - **One runtime per home:** a lock and readiness record in `<home>/runtime.json`.
+  - **One runtime per home:** a kernel-held lock on the home (`flock` via `O_EXLOCK` on `<home>/runtime.lock` on macOS/BSD; an abstract Unix socket named after the home on Linux), released by the OS when the process exits, so there's no stale lock to take over. `<home>/runtime.json` is only the readiness record, written atomically by the lock holder.
   - **Pairing identity:** `<home>/pairing.json` stores what Hosted reports (CYHOST-1574 `config.device`/`config.team`), and the private `cyrus __refresh-identity` keeps it current. A 401 counts as revocation only after a second request confirms it.
   - **Scoped Git credentials:** the private `cyrus __git-credential` helper, enabled with `CYRUS_GIT_CREDENTIAL_HELPER=scoped`. A TypeScript port of the managed-auth policy is checked against the `.cjs` helper by a parity test.
   - **Contract fixture:** `apps/cli/test/fixtures/paired-device-identity.json` is a byte-identical copy of cyrus-hosted `docs/fixtures/paired-device-identity.json`.

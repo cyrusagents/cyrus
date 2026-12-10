@@ -34,12 +34,13 @@ export class AuthCommand extends BaseCommand {
 			process.exit(1);
 		}
 
-		// Refuse before touching credentials: rewriting .env under a live
-		// runtime would swap its pairing while it keeps its tunnel connected.
-		const holder = this.app.runtimeState.readLiveHolder();
-		if (holder) {
+		// Hold the home's lock while touching credentials: rewriting .env under
+		// a live runtime would swap its pairing while it keeps its tunnel
+		// connected. A following `start` in this process reuses the lock.
+		const lock = await this.app.runtimeState.lockHome();
+		if (!lock.acquired) {
 			this.logError(
-				`Cyrus is already running for ${this.app.cyrusHome} (pid ${holder.pid}). Stop it before linking again.`,
+				`Cyrus is already running for ${this.app.cyrusHome}${lock.holder ? ` (pid ${lock.holder.pid})` : ""}. Stop it before linking again.`,
 			);
 			process.exit(EXIT_ALREADY_RUNNING);
 		}
