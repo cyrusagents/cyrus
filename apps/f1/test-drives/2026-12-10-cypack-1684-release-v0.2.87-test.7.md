@@ -24,3 +24,7 @@ The test-channel workflow creates no git tag or GitHub release and is required t
 - Every public package's `test` dist-tag resolves to `0.2.87-test.7`; stable `latest` tags remain unchanged (`0.2.86` for `cyrus-core`, runners, and CLI).
 - Clean installs passed with npm 10 on Node 22, npm 11 on Node 24, and npm 12 on Node 24.
 - Hosted consumes the exact candidate through [`cyrus-core@0.2.87-test.7`](https://www.npmjs.com/package/cyrus-core/v/0.2.87-test.7) in [cyrus-hosted#1598](https://github.com/cyrusagents/cyrus-hosted/pull/1598).
+
+## Installed runtime acceptance
+
+The [provenance-bound configured-sandbox receipt](2026-12-10-cypack-1684-installed-runtime-v0.2.87-test.7.md) passed against fresh registry packs and a clean frozen consumer: ordered `Read(package.json)` result → foreground `Bash(pwd)` with timeout exactly `10000` result → exact `SDK_RUNTIME_OK`, followed by a non-error terminal result, no lost writes or pending work, and a clean stop on the preserved first-party identity and configured sandbox.
