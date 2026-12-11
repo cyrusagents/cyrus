@@ -1,6 +1,6 @@
 {
 	"name": "cyrus-config-updater",
-	"version": "0.2.87-test.7",
+	"version": "0.2.87-test.8",
 	"description": "Configuration update handlers for Cyrus agent",
 	"repository": {
 		"type": "git",
