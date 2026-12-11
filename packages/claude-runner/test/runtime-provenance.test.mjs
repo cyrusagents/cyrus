@@ -1,26 +1,52 @@
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { validateRuntimeProvenance } from "../../../scripts/verify-runner-provenance.mjs";
+import {
+	sha256File,
+	validateRuntimeProvenance,
+	WORKSPACE_AGENT_RUNTIME,
+} from "../../../scripts/verify-runner-provenance.mjs";
 
 const treeSha256 = "a".repeat(64);
 const commit = "b".repeat(40);
+const featureCommit = "084f55677c6716ba48c86794f01a25adf980540f";
+const prHead = "c".repeat(40);
+const testRelease = {
+	channel: "test",
+	repository: "https://github.com/cyrusagents/cyrus",
+	schemaVersion: 1,
+	sourceSha: commit,
+	version: "0.2.87-test.8",
+};
 const expectedProvenance = () => ({
 	artifacts: {
 		consumerLock: {
-			sha256:
-				"aab96b4a73ab8ceef592814246e9944b686c9be3d72991ced010055b1e2259ab",
+			sha256: "d".repeat(64),
 		},
 		core: {
-			path: "packages/cyrus-core-0.2.75.tgz",
-			sha256:
-				"a361bab54d3e02093155eba1a7ed569704ce9ffb22cd9626f280755183e2ef07",
+			path: "packages/cyrus-core-0.2.87-test.8.tgz",
+			sha256: "e".repeat(64),
 			treeSha256,
 		},
 		runner: {
-			path: "packages/cyrus-claude-runner-0.2.75.tgz",
-			sha256:
-				"91f5ed141cd8ef2c344408fc32b94f0c7327c2d04388734e0c8bf7e460186ced",
+			path: "packages/cyrus-claude-runner-0.2.87-test.8.tgz",
+			sha256: "f".repeat(64),
 			treeSha256,
 		},
+	},
+	configuration: {
+		configDir: "/Users/agentops",
+		sandbox: {
+			allowUnsandboxedCommands: false,
+			autoAllowBashIfSandboxed: true,
+			enabled: true,
+			filesystem: {
+				allowRead: ["."],
+				allowWrite: ["."],
+			},
+		},
+		secureStorageConfigDir: "",
 	},
 	identity: {
 		accountEmailSha256:
@@ -32,22 +58,23 @@ const expectedProvenance = () => ({
 		subscriptionType: "max",
 	},
 	installed: {
-		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.318" },
-		apiSdk: { name: "@anthropic-ai/sdk", version: "1.5.0" },
-		core: { name: "cyrus-core", version: "0.2.75" },
+		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.341" },
+		apiSdk: { name: "@anthropic-ai/sdk", version: "1.20.0" },
+		core: { name: "cyrus-core", version: "0.2.87-test.8" },
 		native: {
-			claudeCodeVersion: "2.1.318",
+			claudeCodeVersion: "2.1.341",
 			executableSha256:
-				"677a2ea7bf576cedd20e191d973914ed8a41796f53a63b1923381ddc4d5b5e7d",
+				"d8764aa714ef64a5b11dfc56015586a1c93f9d013444c721a86d9bc8b1fbebcd",
 			name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
-			version: "0.3.318",
+			version: "0.3.341",
 		},
-		runner: { name: "cyrus-claude-runner", version: "0.2.75" },
+		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.8" },
 	},
 	schemaVersion: 1,
 	source: {
 		commit,
-		pullRequest: 1583,
+		featureCommit,
+		pullRequest: 1655,
 		repository: "cyrusagents/cyrus",
 	},
 });
@@ -64,19 +91,30 @@ const observedProvenance = (expected) => ({
 			treeSha256: expected.artifacts.runner.treeSha256,
 		},
 	},
+	configuration: structuredClone(expected.configuration),
 	identity: structuredClone(expected.identity),
 	installed: {
 		agentSdk: structuredClone(expected.installed.agentSdk),
 		apiSdk: structuredClone(expected.installed.apiSdk),
-		core: { ...expected.installed.core, treeSha256 },
+		core: {
+			...expected.installed.core,
+			cyrusTestRelease: structuredClone(testRelease),
+			treeSha256,
+		},
 		native: structuredClone(expected.installed.native),
-		runner: { ...expected.installed.runner, treeSha256 },
+		runner: {
+			...expected.installed.runner,
+			cyrusTestRelease: structuredClone(testRelease),
+			treeSha256,
+		},
 	},
 	schemaVersion: 1,
 	source: {
 		commit,
-		prHead: commit,
-		pullRequest: 1583,
+		featureCommitInCandidate: true,
+		featureCommitInPrHead: true,
+		prHead,
+		pullRequest: 1655,
 		repository: "cyrusagents/cyrus",
 		trackedClean: true,
 	},
@@ -90,7 +128,10 @@ test("accepts the exact reviewed source, artifacts, runtime, and identity", () =
 });
 
 test.each([
-	["final PR head", (observed) => (observed.source.prHead = "c".repeat(40))],
+	[
+		"feature source outside final PR head",
+		(observed) => (observed.source.featureCommitInPrHead = false),
+	],
 	[
 		"installed runner tree",
 		(observed) => (observed.installed.runner.treeSha256 = "c".repeat(64)),
@@ -111,6 +152,15 @@ test.each([
 		"Claude account",
 		(observed) => (observed.identity.accountEmailSha256 = "c".repeat(64)),
 	],
+	[
+		"sandbox configuration",
+		(observed) => (observed.configuration.sandbox.enabled = false),
+	],
+	[
+		"candidate provenance stamp",
+		(observed) =>
+			(observed.installed.runner.cyrusTestRelease.sourceSha = prHead),
+	],
 ])("rejects a different %s", (_name, mutate) => {
 	const expected = expectedProvenance();
 	const observed = observedProvenance(expected);
@@ -120,10 +170,11 @@ test.each([
 
 test("rejects a provenance record that names a different artifact", () => {
 	const expected = expectedProvenance();
+	const observed = observedProvenance(expected);
 	expected.artifacts.runner.sha256 = "c".repeat(64);
-	expect(() =>
-		validateRuntimeProvenance(expected, observedProvenance(expected)),
-	).toThrow(/reviewed packed artifacts/);
+	expect(() => validateRuntimeProvenance(expected, observed)).toThrow(
+		/sha256 did not match provenance/,
+	);
 });
 
 test("rejects a provenance record that names a different account", () => {
@@ -133,3 +184,56 @@ test("rejects a provenance record that names a different account", () => {
 		validateRuntimeProvenance(expected, observedProvenance(expected)),
 	).toThrow(/intended Claude account/);
 });
+
+// Keep the workspace SDK/native pin aligned with the immutable test.8 receipt.
+// This catches a stale lockfile or native executable digest.
+const [nativeName, nativeVersion] = WORKSPACE_AGENT_RUNTIME.native;
+const nativeRoot = (() => {
+	const sdkLink = join(
+		dirname(fileURLToPath(import.meta.url)),
+		"../node_modules/@anthropic-ai/claude-agent-sdk",
+	);
+	if (!existsSync(sdkLink)) return undefined;
+	// The native package is an optional dependency of the SDK, so it lives
+	// beside the SDK inside the pnpm virtual store.
+	const candidate = join(
+		realpathSync(sdkLink),
+		"..",
+		...nativeName.split("/").slice(1),
+	);
+	return existsSync(join(candidate, "package.json")) ? candidate : undefined;
+})();
+
+test("pins the agent SDK version the workspace installs", () => {
+	const sdkRoot = realpathSync(
+		join(
+			dirname(fileURLToPath(import.meta.url)),
+			"../node_modules/@anthropic-ai/claude-agent-sdk",
+		),
+	);
+	const manifest = JSON.parse(
+		readFileSync(join(sdkRoot, "package.json"), "utf8"),
+	);
+	expect([manifest.name, manifest.version]).toEqual(
+		WORKSPACE_AGENT_RUNTIME.agentSdk,
+	);
+	expect(manifest.claudeCodeVersion).toBe(
+		WORKSPACE_AGENT_RUNTIME.nativeClaudeCodeVersion,
+	);
+});
+
+test.skipIf(!nativeRoot)(
+	"pins the digest of the installed native Claude Code executable",
+	() => {
+		const manifest = JSON.parse(
+			readFileSync(join(nativeRoot, "package.json"), "utf8"),
+		);
+		expect([manifest.name, manifest.version]).toEqual([
+			nativeName,
+			nativeVersion,
+		]);
+		expect(sha256File(join(nativeRoot, "claude"))).toBe(
+			WORKSPACE_AGENT_RUNTIME.nativeExecutableSha256,
+		);
+	},
+);

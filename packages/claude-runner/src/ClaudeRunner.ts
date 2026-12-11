@@ -32,12 +32,14 @@ import {
 import dotenv from "dotenv";
 import { ClaudeMessageFormatter, type IMessageFormatter } from "./formatter.js";
 import { buildHomeDirectoryDisallowedTools } from "./home-directory-restrictions.js";
+import { resolveMcpServersDelivery } from "./mcp-delivery.js";
 import {
 	checkLinuxSandboxRequirements,
 	logSandboxRequirementFailures,
 } from "./sandbox-requirements.js";
 import {
 	buildBaseSessionEnv,
+	CYRUS_SESSION_ENV,
 	normalizeMcpHttpTransport,
 } from "./session-env.js";
 import type {
@@ -200,6 +202,9 @@ function buildSanitizedQueryOptions(
 		typeof o.pathToClaudeCodeExecutable === "string";
 	out.hasSpawnClaudeCodeProcess =
 		typeof o.spawnClaudeCodeProcess === "function";
+	if (typeof o.mcpServersDelivery === "string") {
+		out.mcpServersDelivery = o.mcpServersDelivery;
+	}
 
 	return out;
 }
@@ -458,11 +463,11 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 	/**
 	 * Add a message to the streaming prompt (only works when in streaming mode)
 	 */
-	addStreamMessage(content: string): void {
+	addStreamMessage(content: string, options?: { isSynthetic?: boolean }): void {
 		if (!this.streamingPrompt) {
 			throw new Error("Cannot add stream message when not in streaming mode");
 		}
-		this.streamingPrompt.addMessage(content);
+		this.streamingPrompt.addMessage(content, options);
 	}
 
 	/**
@@ -675,6 +680,26 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				this.config.pathToClaudeCodeExecutable ??
 				(process.env.CYRUS_CLAUDE_CODE_EXECUTABLE?.trim() || undefined);
 
+			// SDK 0.3.333 delivers external MCP servers over stdin
+			// ("initialize") by default, which Claude Code < 2.1.326 cannot
+			// read. Resolve a bounded policy so custom executables / spawn
+			// overrides keep working and unsupported explicit choices fail
+			// clearly before the subprocess starts.
+			const mcpDelivery = resolveMcpServersDelivery({
+				configured: this.config.mcpServersDelivery,
+				mcpServers,
+				pathToClaudeCodeExecutable,
+				hasSpawnOverride: !!this.config.spawnClaudeCodeProcess,
+			});
+			if (mcpDelivery.warning) {
+				this.logger.warn(mcpDelivery.warning);
+			}
+			this.logger.event("claude_mcp_delivery", {
+				delivery: mcpDelivery.delivery,
+				runtime: mcpDelivery.runtime,
+				executableVersion: mcpDelivery.executableVersion,
+			});
+
 			// On Linux, setting CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 causes the SDK
 			// to run tool invocations under a bubblewrap-backed sandbox. If the
 			// host lacks `socat`, `bubblewrap`, or the kernel/AppArmor config
@@ -696,6 +721,9 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				// See: CYPACK-1108.
 				...this.repositoryEnv,
 				...this.config.additionalEnv,
+				// These are Cyrus security boundaries, so inherited, repository,
+				// and additional runner env values cannot opt out of them.
+				...CYRUS_SESSION_ENV,
 				// When logging at DEBUG level, enable the SDK's own debug output so
 				// --debug-to-stderr and DEBUG=1 propagate to the Claude subprocess.
 				// Explicitly set or unset to override any leaked value from process.env.
@@ -777,18 +805,32 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					...(this.config.sessionStore && {
 						sessionStore: this.config.sessionStore,
 					}),
+					// Deliberately do not set settings.autoCompactWindow or
+					// settings.modelSettings here. Cyrus adopts Claude Code's
+					// per-model auto-compaction policy (near 400K for most current
+					// 1M models as of SDK 0.3.341). Operators who need a 1M window
+					// can retain it through their loaded Claude modelSettings; Cyrus
+					// must not shadow that supported settings-file override.
 					...(this.config.autoMemoryDirectory && {
 						settings: {
 							autoMemoryDirectory: this.config.autoMemoryDirectory,
 						},
 					}),
 					...(Object.keys(mcpServers).length > 0 && { mcpServers }),
+					...(mcpDelivery.delivery && {
+						mcpServersDelivery: mcpDelivery.delivery,
+					}),
 					// Only use MCP servers we explicitly pass via `mcpConfig` /
 					// `mcpServers` by default. Operators may opt out to let Claude
 					// Code also load project/user settings, plugins, and authenticated
 					// claude.ai connectors.
 					strictMcpConfig: this.config.strictMcpConfig ?? true,
 					hooks: this.buildHooksWithPendingWorkRecorder(),
+					// Cyrus-managed plugins are pre-scaffolded local paths, so they are
+					// available on the first headless start without a marketplace fetch.
+					// Claude Code 2.1.341 may defer a plugin fetched during its first
+					// headless start until a later start/reload; do not opt into a hidden
+					// synchronous-install override for third-party user plugins.
 					...(this.config.plugins?.length && { plugins: this.config.plugins }),
 					...(skills !== undefined && { skills }),
 					...(this.config.tools !== undefined && { tools: this.config.tools }),
@@ -904,7 +946,11 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					// pending work, and the result that follows completes the
 					// prompt here. Error results always complete: pending-work
 					// state may be stale when a turn dies mid-flight.
-					if (message.subtype === "success" && this.hasPendingWork()) {
+					if (
+						message.subtype === "success" &&
+						!message.is_error &&
+						this.hasPendingWork()
+					) {
 						this.logger.event("session_held_open_for_pending_work", {
 							sessionCronCount: this.pendingSessionCrons.length,
 							backgroundTaskCount: this.pendingBackgroundTasks.length,

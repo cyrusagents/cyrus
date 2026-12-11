@@ -255,6 +255,31 @@ describe("HttpSessionStore - transport", () => {
 		expect(called).toBe(0);
 	});
 
+	test("passes API route transcript entries through unchanged", async () => {
+		let observedBody: Record<string, unknown> | undefined;
+		const store = new HttpSessionStore({
+			baseUrl: "http://fake.invalid",
+			apiKey: "k",
+			teamId: "team-1",
+			fetch: (async (_input: unknown, init?: RequestInit) => {
+				observedBody = JSON.parse(String(init?.body));
+				return new Response("{}", { status: 200 });
+			}) as unknown as typeof fetch,
+		});
+		const routeEntry = {
+			type: "api-request-route",
+			uuid: "route-1",
+			timestamp: "2026-12-05T00:00:00.000Z",
+			route: "messages",
+			requestId: "request-1",
+			nested: { futureField: true },
+		};
+
+		await store.append({ projectKey: "p", sessionId: "s" }, [routeEntry]);
+
+		expect(observedBody?.entries).toEqual([routeEntry]);
+	});
+
 	test("load preserves null vs empty-array distinction", async () => {
 		const store = new HttpSessionStore({
 			baseUrl: "http://fake.invalid",
