@@ -10,14 +10,14 @@ import {
 
 const treeSha256 = "a".repeat(64);
 const commit = "b".repeat(40);
-const featureCommit = "15cafb149f018945ef53be0ed56126b973889b1d";
+const featureCommit = "084f55677c6716ba48c86794f01a25adf980540f";
 const prHead = "c".repeat(40);
 const testRelease = {
 	channel: "test",
 	repository: "https://github.com/cyrusagents/cyrus",
 	schemaVersion: 1,
 	sourceSha: commit,
-	version: "0.2.87-test.7",
+	version: "0.2.87-test.8",
 };
 const expectedProvenance = () => ({
 	artifacts: {
@@ -25,12 +25,12 @@ const expectedProvenance = () => ({
 			sha256: "d".repeat(64),
 		},
 		core: {
-			path: "packages/cyrus-core-0.2.87-test.7.tgz",
+			path: "packages/cyrus-core-0.2.87-test.8.tgz",
 			sha256: "e".repeat(64),
 			treeSha256,
 		},
 		runner: {
-			path: "packages/cyrus-claude-runner-0.2.87-test.7.tgz",
+			path: "packages/cyrus-claude-runner-0.2.87-test.8.tgz",
 			sha256: "f".repeat(64),
 			treeSha256,
 		},
@@ -58,23 +58,23 @@ const expectedProvenance = () => ({
 		subscriptionType: "max",
 	},
 	installed: {
-		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.337" },
-		apiSdk: { name: "@anthropic-ai/sdk", version: "1.19.0" },
-		core: { name: "cyrus-core", version: "0.2.87-test.7" },
+		agentSdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.341" },
+		apiSdk: { name: "@anthropic-ai/sdk", version: "1.20.0" },
+		core: { name: "cyrus-core", version: "0.2.87-test.8" },
 		native: {
-			claudeCodeVersion: "2.1.337",
+			claudeCodeVersion: "2.1.341",
 			executableSha256:
-				"75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f",
+				"d8764aa714ef64a5b11dfc56015586a1c93f9d013444c721a86d9bc8b1fbebcd",
 			name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
-			version: "0.3.337",
+			version: "0.3.341",
 		},
-		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.7" },
+		runner: { name: "cyrus-claude-runner", version: "0.2.87-test.8" },
 	},
 	schemaVersion: 1,
 	source: {
 		commit,
 		featureCommit,
-		pullRequest: 1654,
+		pullRequest: 1655,
 		repository: "cyrusagents/cyrus",
 	},
 });
@@ -114,7 +114,7 @@ const observedProvenance = (expected) => ({
 		featureCommitInCandidate: true,
 		featureCommitInPrHead: true,
 		prHead,
-		pullRequest: 1654,
+		pullRequest: 1655,
 		repository: "cyrusagents/cyrus",
 		trackedClean: true,
 	},
@@ -185,9 +185,8 @@ test("rejects a provenance record that names a different account", () => {
 	).toThrow(/intended Claude account/);
 });
 
-// Keep the current workspace SDK/native pin distinct from the immutable test.7
-// receipt above. This catches a stale lockfile or digest while preserving the
-// earlier installed-runner evidence across a core-only test release.
+// Keep the workspace SDK/native pin aligned with the immutable test.8 receipt.
+// This catches a stale lockfile or native executable digest.
 const [nativeName, nativeVersion] = WORKSPACE_AGENT_RUNTIME.native;
 const nativeRoot = (() => {
 	const sdkLink = join(

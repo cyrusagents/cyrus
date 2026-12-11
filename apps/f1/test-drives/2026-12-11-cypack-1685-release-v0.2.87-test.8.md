@@ -22,4 +22,9 @@ The dependency payload changes the F1-covered Claude runner/session lifecycle. F
 
 ## Publication and installed-runtime gates
 
-Pending the provenance-bound OIDC publication and installed configured-sandbox acceptance. This report will be updated with the immutable candidate commit, workflow run, verified dist-tags, Hosted pin, sanitized runtime receipt, and final disposition before the pull request leaves draft.
+- Immutable candidate `6209a89685d0baf7fd5fd864aa4e02ec5c1d6529` was published by [OIDC workflow run 48734958409](https://github.com/cyrusagents/cyrus/actions/runs/48734958409). Publication, registry comparison, stable-tag preservation, and the complete Node/npm clean-install matrix passed.
+- npm `test` points to `0.2.87-test.8` while `latest` remains `0.2.86`; no stable tag, git tag, or GitHub release changed.
+- The clean registry consumer and provenance-bound configured-sandbox drive passed. The retained report is [2026-12-11-cypack-1685-installed-runtime-v0.2.87-test.8.md](2026-12-11-cypack-1685-installed-runtime-v0.2.87-test.8.md), with its sanitized receipt in [evidence](evidence/2026-12-11-cypack-1685-installed-sandbox-runtime.json).
+- Hosted is pinned to this exact runtime in [cyrus-hosted#1600](https://github.com/cyrusagents/cyrus-hosted/pull/1600), with its direct API SDK advanced to 1.20.0. Since the 29-tool catalog is unchanged from 0.3.337, no additional tool-list migration is required beyond the carried-forward resource-tool refresh.
+
+All publication and installed-runtime acceptance gates are satisfied.
