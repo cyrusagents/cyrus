@@ -63,6 +63,7 @@ try {
 			await runner.start("Check installed query options");
 			assert(captured, "Installed runner did not call the SDK");
 			assert.equal(captured.permissionMode, "default");
+			assert.equal(captured.settingsDelivery, "initialize");
 			assert.deepEqual(captured.settingSources, ["user", "project", "local"]);
 			assert.equal(typeof captured.canUseTool, "function");
 			assert(captured.allowedTools.includes("Read"));
