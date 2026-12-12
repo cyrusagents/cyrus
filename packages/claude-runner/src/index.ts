@@ -48,6 +48,13 @@ export {
 	CYRUS_SESSION_ENV,
 	normalizeMcpHttpTransport,
 } from "./session-env.js";
+export {
+	MIN_CLAUDE_CODE_VERSION_FOR_INITIALIZE_SETTINGS_DELIVERY,
+	resolveSettingsDelivery,
+	type SettingsDelivery,
+	type SettingsDeliveryDecision,
+	UnsupportedSettingsDeliveryError,
+} from "./settings-delivery.js";
 export type {
 	APIAssistantMessage,
 	APIUserMessage,

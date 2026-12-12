@@ -42,6 +42,7 @@ import {
 	CYRUS_SESSION_ENV,
 	normalizeMcpHttpTransport,
 } from "./session-env.js";
+import { resolveSettingsDelivery } from "./settings-delivery.js";
 import type {
 	ClaudeRunnerConfig,
 	ClaudeRunnerEvents,
@@ -204,6 +205,9 @@ function buildSanitizedQueryOptions(
 		typeof o.spawnClaudeCodeProcess === "function";
 	if (typeof o.mcpServersDelivery === "string") {
 		out.mcpServersDelivery = o.mcpServersDelivery;
+	}
+	if (typeof o.settingsDelivery === "string") {
+		out.settingsDelivery = o.settingsDelivery;
 	}
 
 	return out;
@@ -700,6 +704,24 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 				executableVersion: mcpDelivery.executableVersion,
 			});
 
+			// SDK 0.3.345 deprecated its implicit argv settings delivery. Pick an
+			// explicit policy so sandbox and inline settings remain compatible with
+			// older/custom runtimes and stay off the command line when supported.
+			const settingsDelivery = resolveSettingsDelivery({
+				configured: this.config.settingsDelivery,
+				pathToClaudeCodeExecutable,
+				hasSpawnOverride: !!this.config.spawnClaudeCodeProcess,
+				extraArgs: this.config.extraArgs,
+			});
+			if (settingsDelivery.warning) {
+				this.logger.warn(settingsDelivery.warning);
+			}
+			this.logger.event("claude_settings_delivery", {
+				delivery: settingsDelivery.delivery,
+				runtime: settingsDelivery.runtime,
+				executableVersion: settingsDelivery.executableVersion,
+			});
+
 			// On Linux, setting CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 causes the SDK
 			// to run tool invocations under a bubblewrap-backed sandbox. If the
 			// host lacks `socat`, `bubblewrap`, or the kernel/AppArmor config
@@ -820,6 +842,7 @@ export class ClaudeRunner extends EventEmitter implements IAgentRunner {
 					...(mcpDelivery.delivery && {
 						mcpServersDelivery: mcpDelivery.delivery,
 					}),
+					settingsDelivery: settingsDelivery.delivery,
 					// Only use MCP servers we explicitly pass via `mcpConfig` /
 					// `mcpServers` by default. Operators may opt out to let Claude
 					// Code also load project/user settings, plugins, and authenticated

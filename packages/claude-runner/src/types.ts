@@ -18,6 +18,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import type { ILogger, OnAskUserQuestion, ToolApprovalMode } from "cyrus-core";
 import type { McpServersDelivery } from "./mcp-delivery.js";
+import type { SettingsDelivery } from "./settings-delivery.js";
 
 export type { OnAskUserQuestion } from "cyrus-core";
 
@@ -97,6 +98,13 @@ export interface ClaudeRunnerConfig {
 	 * See `resolveMcpServersDelivery` in `mcp-delivery.ts`.
 	 */
 	mcpServersDelivery?: McpServersDelivery;
+	/**
+	 * How inline settings and sandbox configuration reach Claude Code. When
+	 * unset, Cyrus uses `initialize` for the bundled runtime and custom Claude
+	 * Code >= 2.1.327, or `argv` for older/unverifiable custom runtimes and
+	 * launch shapes the SDK cannot initialize safely.
+	 */
+	settingsDelivery?: SettingsDelivery;
 	/**
 	 * Override how the Claude Code process is spawned. Forwarded to the SDK's
 	 * `query()` option of the same name. Lets the CLI run somewhere other than a
