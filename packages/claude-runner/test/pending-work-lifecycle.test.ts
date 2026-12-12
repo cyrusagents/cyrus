@@ -358,6 +358,12 @@ describe("ClaudeRunner pending-work lifecycle (CYPACK-1310)", () => {
 				reason: "unfinished_at_resume",
 				task_type: "shell",
 				output_file: "/tmp/task-1",
+				resource_links: [
+					{
+						name: "large-result.txt",
+						uri: "file:///tmp/large-result.txt",
+					},
+				],
 				summary: "done",
 			},
 			{ type: "system", subtype: "background_tasks_changed", tasks: [] },

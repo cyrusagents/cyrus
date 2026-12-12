@@ -369,6 +369,16 @@ describe("SDK 0.3.293+ result envelopes", () => {
 	it.each([
 		{ detachedToolCall: true },
 		{
+			type: "text",
+			file: { filePath: "notebook.ipynb", cells: [] },
+			part: { firstCell: 20, totalCells: 100 },
+		},
+		{
+			type: "text",
+			file: { filePath: "encoded.txt", content: "" },
+			notText: "not_utf8",
+		},
+		{
 			content: [{ type: "text", text: "MCP response" }],
 			structuredContentOmitted: true,
 		},
@@ -406,5 +416,40 @@ describe("SDK 0.3.293+ result envelopes", () => {
 		});
 		await runner.start("Check envelope");
 		expect(onMessage).toHaveBeenCalledExactlyOnceWith(message);
+	});
+
+	it("keeps all sandbox precedence fields in the SDK sandbox option", async () => {
+		const root = mkdtempSync(join(tmpdir(), "cyrus-sdk-sandbox-option-"));
+		roots.push(root);
+		vi.mocked(query).mockImplementation(
+			async function* () {} as unknown as typeof query,
+		);
+		const sandbox = {
+			enabled: true,
+			filesystem: {
+				disabled: true,
+				allowRead: [root],
+				denyRead: [join(root, "private")],
+			},
+			credentials: {
+				files: [{ path: join(root, ".secret"), mode: "deny" as const }],
+			},
+		};
+		const runner = new ClaudeRunner({
+			workingDirectory: root,
+			cyrusHome: root,
+			autoMemoryDirectory: join(root, "memory"),
+			sandbox,
+		});
+
+		await runner.start("Check sandbox precedence");
+
+		const options = vi.mocked(query).mock.calls[0]?.[0].options;
+		expect(options?.sandbox).toEqual(sandbox);
+		expect(options?.settings).toEqual({
+			autoMemoryDirectory: join(root, "memory"),
+		});
+		expect(options?.settings).not.toHaveProperty("sandbox");
+		expect(options?.settingsDelivery).toBe("initialize");
 	});
 });
