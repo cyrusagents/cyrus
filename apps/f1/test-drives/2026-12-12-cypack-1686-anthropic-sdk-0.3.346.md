@@ -1,0 +1,47 @@
+# CYPACK-1686: Claude Agent SDK 0.3.346 session lifecycle
+
+**Date**: 2026-12-12
+**Goal**: Verify that the bundled Claude Agent SDK 0.3.346 starts a Linear-style session, emits tool activity and a final response, and stops cleanly.
+**Tested source**: `c53ab2db` plus the uncommitted CYPACK-1686 dependency and provenance updates
+**Test repository**: `/private/tmp/f1-cypack-1686.mc2fFC/repo`
+
+## Verification Results
+
+### Issue tracker
+
+- [x] F1 server started and reported `ready`.
+- [x] Created `DEF-1` (`issue-1`) with a read-only repository question.
+- [x] Repository selection routed the issue to the configured F1 repository.
+
+### EdgeWorker and Claude runner
+
+- [x] Created the issue worktree from local `main`.
+- [x] Started Claude session `3d5f50f1-4c13-4e52-974a-44851719c6e2` through SDK 0.3.346.
+- [x] Delivered MCP configuration through the initialize channel.
+- [x] Claude read `src/rate-limiter.ts` and completed successfully without editing files.
+- [x] The session emitted a final `result` and `session_completed` event.
+
+### Activity rendering and cleanup
+
+- [x] F1 recorded seven activities, including routing thoughts, model selection, one `Read` action, and a final response.
+- [x] The final response correctly identified token bucket as the implemented algorithm.
+- [x] `stop-session` succeeded after completion.
+- [x] The F1 server handled SIGINT and stopped gracefully.
+
+## Commands
+
+```text
+./f1 init-test-repo --path /private/tmp/f1-cypack-1686.mc2fFC/repo
+CYRUS_PORT=3600 CYRUS_REPO_PATH=/private/tmp/f1-cypack-1686.mc2fFC/repo bun run apps/f1/server.ts
+CYRUS_PORT=3600 ./f1 ping
+CYRUS_PORT=3600 ./f1 status
+CYRUS_PORT=3600 ./f1 create-issue --title "Verify Claude SDK 0.3.346 session lifecycle" --description "Inspect src/rate-limiter.ts and reply with one sentence identifying which rate limiter algorithm is already implemented. Do not edit files."
+CYRUS_PORT=3600 ./f1 start-session --issue-id issue-1
+CYRUS_PORT=3600 ./f1 prompt-session --session-id session-1 --message "Use the configured test repository."
+CYRUS_PORT=3600 ./f1 view-session --session-id session-1
+CYRUS_PORT=3600 ./f1 stop-session --session-id session-1
+```
+
+## Retrospective
+
+The updated SDK completed the relevant issue-tracker, runner, tool-activity, response, and shutdown path. The fixture repository has no remote, so the expected `git fetch origin` warning appeared before F1 correctly fell back to local `main`; it did not affect the drive.
