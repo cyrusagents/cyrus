@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { lstatSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { GitHubTokenStore, getDefaultReposDir } from "cyrus-core";
 import type {
@@ -39,6 +39,7 @@ function cloneError(category: CloneErrorCategory): ApiResponse {
 	return {
 		success: false,
 		error: category,
+		category,
 		details: CLONE_ERROR_DETAILS[category],
 		httpStatus: CLONE_ERROR_HTTP_STATUS[category],
 	};
@@ -175,10 +176,6 @@ export async function handleRepository(
 			return protocolResponse(parsed, await manager.status(request));
 		}
 
-		if (!existsSync(manager.reposDir)) {
-			mkdirSync(manager.reposDir, { recursive: true });
-		}
-
 		const started = await manager.ensure(request);
 		if (mode === "ensure") return protocolResponse(parsed, started.result);
 
@@ -196,10 +193,8 @@ export async function handleRepository(
 			delete response.data.clone_protocol;
 		}
 		return response;
-	} catch (error) {
-		console.error(
-			`[RepositoryClone] unexpected error: ${error instanceof Error ? error.message : String(error)}`,
-		);
+	} catch {
+		console.error("[RepositoryClone] request failed: internal_error");
 		return fail("internal_error");
 	}
 }
@@ -217,50 +212,50 @@ export async function handleRepositoryStatus(
 	return handleRepository(payload, cyrusHome, { ...options, mode: "status" });
 }
 
+/** A real directory (not a symlink); null when absent. Throws on other lstat errors. */
+function realDirectory(path: string): boolean | null {
+	try {
+		return lstatSync(path).isDirectory();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw error;
+	}
+}
+
+function deleteError(error: string, category: CloneErrorCategory): ApiResponse {
+	return {
+		success: false,
+		error,
+		category,
+		details: CLONE_ERROR_DETAILS[category],
+	};
+}
+
 /**
  * Handle repository deletion
- * - Removes repository directory from ~/.cyrus/repos/<repo-name>
+ * - Cancels a clone still running for the name (it can never publish after)
+ * - Removes the repository directory `<repos dir>/<repo-name>`
  * - Removes worktrees from ~/.cyrus/workspaces/<linear-team-key>/<repo-name>
+ * Symlinks are never followed; quarantined clone residue is never touched.
  */
 export async function handleRepositoryDelete(
 	payload: DeleteRepositoryPayload,
 	cyrusHome: string,
 	options: { manager?: RepositoryCloneManager } = {},
 ): Promise<ApiResponse> {
+	const repoName = payload?.repository_name;
+	if (!isValidRepositoryName(repoName)) {
+		return deleteError("Invalid repository name", "invalid_repository_name");
+	}
+	const reposDir = getDefaultReposDir(cyrusHome);
+	const repoPath = join(reposDir, repoName);
+	const manager = options.manager ?? getRepositoryCloneManager(reposDir);
+
 	try {
-		// Validate payload
-		if (
-			!payload.repository_name ||
-			typeof payload.repository_name !== "string"
-		) {
-			return {
-				success: false,
-				error: "Repository name is required",
-				details:
-					"Please provide a valid repository name to delete (e.g., 'my-repo')",
-			};
-		}
+		const cancelledClone = await manager.beginDelete(repoName);
 
-		const repoName = payload.repository_name;
-		if (!isValidRepositoryName(repoName)) {
-			return {
-				success: false,
-				error: "Invalid repository name",
-				details: CLONE_ERROR_DETAILS.invalid_repository_name,
-				category: "invalid_repository_name",
-			};
-		}
-		const reposDir = getDefaultReposDir(cyrusHome);
-		const repoPath = join(reposDir, repoName);
-
-		// Stop any clone still running for this name first, so it can never
-		// publish into the destination after the deletion.
-		const manager = options.manager ?? getRepositoryCloneManager(reposDir);
-		const cancelledClone = await manager.cancel(repoName);
-		manager.removeStaging(repoName);
-
-		// Check if repository exists
-		if (!existsSync(repoPath)) {
+		const repoState = realDirectory(repoPath);
+		if (repoState === null) {
 			return {
 				success: true,
 				message: "Repository does not exist (already deleted)",
@@ -271,38 +266,28 @@ export async function handleRepositoryDelete(
 				},
 			};
 		}
-
-		// Remove repository directory
-		try {
-			rmSync(repoPath, { recursive: true, force: true });
-		} catch (error) {
-			return {
-				success: false,
-				error: "Failed to delete repository directory",
-				details: `Could not remove directory at ${repoPath}: ${error instanceof Error ? error.message : String(error)}`,
-			};
+		if (!repoState) {
+			// A symlink or file: deleting would act on something we do not own.
+			return deleteError(
+				"Repository path is not a directory",
+				"destination_conflict",
+			);
 		}
+		rmSync(repoPath, { recursive: true, force: true });
 
-		// Remove worktrees if linear_team_key is provided
 		const deletedWorktrees: string[] = [];
-		if (
-			payload.linear_team_key &&
-			isValidRepositoryName(payload.linear_team_key)
-		) {
-			const workspacesDir = join(cyrusHome, "workspaces");
-			const teamWorkspaceDir = join(workspacesDir, payload.linear_team_key);
-			const teamRepoWorkspaceDir = join(teamWorkspaceDir, repoName);
-
-			if (existsSync(teamRepoWorkspaceDir)) {
-				try {
-					rmSync(teamRepoWorkspaceDir, { recursive: true, force: true });
-					deletedWorktrees.push(teamRepoWorkspaceDir);
-				} catch (error) {
-					// Log warning but don't fail - repository was already deleted
-					console.warn(
-						`Failed to delete worktrees at ${teamRepoWorkspaceDir}: ${error instanceof Error ? error.message : String(error)}`,
-					);
+		const teamKey = payload.linear_team_key;
+		if (teamKey && isValidRepositoryName(teamKey)) {
+			const teamDir = join(cyrusHome, "workspaces", teamKey);
+			const teamRepoDir = join(teamDir, repoName);
+			try {
+				if (realDirectory(teamDir) && realDirectory(teamRepoDir)) {
+					rmSync(teamRepoDir, { recursive: true, force: true });
+					deletedWorktrees.push(teamRepoDir);
 				}
+			} catch {
+				// Not fatal: the repository itself is already deleted.
+				console.warn("[RepositoryClone] worktree cleanup failed");
 			}
 		}
 
@@ -317,11 +302,13 @@ export async function handleRepositoryDelete(
 				worktrees_deleted: deletedWorktrees,
 			},
 		};
-	} catch (error) {
-		return {
-			success: false,
-			error: "Repository deletion failed",
-			details: error instanceof Error ? error.message : String(error),
-		};
+	} catch {
+		console.error("[RepositoryClone] delete failed: internal_error");
+		return deleteError(
+			"Failed to delete repository directory",
+			"internal_error",
+		);
+	} finally {
+		manager.endDelete(repoName);
 	}
 }

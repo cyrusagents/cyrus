@@ -108,11 +108,12 @@ export class ConfigUpdater {
 
 			try {
 				return this.sendResponse(reply, await handler.call(this, request.body));
-			} catch (error) {
+			} catch {
+				// Never echo exception messages: they can carry paths or URLs.
 				return reply.status(500).send({
 					success: false,
 					error: "Internal server error",
-					details: error instanceof Error ? error.message : String(error),
+					category: "internal_error",
 				});
 			}
 		});
@@ -137,11 +138,12 @@ export class ConfigUpdater {
 
 			try {
 				return this.sendResponse(reply, await handler.call(this, request.body));
-			} catch (error) {
+			} catch {
+				// Never echo exception messages: they can carry paths or URLs.
 				return reply.status(500).send({
 					success: false,
 					error: "Internal server error",
-					details: error instanceof Error ? error.message : String(error),
+					category: "internal_error",
 				});
 			}
 		});
@@ -169,11 +171,12 @@ export class ConfigUpdater {
 					reply,
 					await handler.call(this, request.query || {}),
 				);
-			} catch (error) {
+			} catch {
+				// Never echo exception messages: they can carry paths or URLs.
 				return reply.status(500).send({
 					success: false,
 					error: "Internal server error",
-					details: error instanceof Error ? error.message : String(error),
+					category: "internal_error",
 				});
 			}
 		});

@@ -1,44 +1,48 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
 	lstatSync,
 	mkdirSync,
+	mkdtempSync,
 	readdirSync,
 	realpathSync,
 	renameSync,
 	rmdirSync,
 	rmSync,
-	statSync,
 } from "node:fs";
-import { join } from "node:path";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
+import { basename, join } from "node:path";
 
 /**
  * Reliable repository cloning for `/api/update/repository`.
  *
- * Every clone runs into a private staging directory inside the repos
- * directory and is published with a single `rename` only after git exits 0
- * and the checkout validates (correct origin, usable HEAD or a legitimately
- * empty repository). The destination is never written in place, so a crash,
- * timeout or cancellation can never leave a half-cloned repository where the
- * runtime (or a legacy runtime) would later report it as present.
+ * Each clone runs in its own private job directory under
+ * `<repos>/.cyrus-clone-staging/` and is published with a single `rename`
+ * only after git exits 0 and the checkout validates. The destination is never
+ * written in place, so a crash, timeout or cancellation cannot leave a
+ * half-cloned repository that would later be reported as present.
  *
- * One clone per repository name runs at a time in this process; Cyrus already
- * holds a single-instance lock per Cyrus home, so in-process deduplication is
- * sufficient. Staging leftovers from a previous process are removed when the
- * next clone for that name starts.
+ * Safety rules:
+ * - A job only ever removes the exact directory it created. Leftovers from a
+ *   crashed process are never reused or swept; quarantined residue is never
+ *   deleted by the runtime.
+ * - Symlinks are never followed: a symlinked destination, `.git` or staging
+ *   root is a conflict.
+ * - Logs carry a category and a random job id only — never repository names,
+ *   URLs, paths, git output or exception messages.
+ *
+ * One clone per repository name runs at a time in this process; Cyrus holds
+ * a single-instance lock per Cyrus home, so in-process deduplication is
+ * sufficient.
  */
 
 /** Version of the clone protocol, reported in every new-mode response. */
 export const CLONE_PROTOCOL_VERSION = 1;
 
-/** Directory (inside the repos dir) holding staging clones and quarantined partial checkouts. */
+/** Directory (inside the repos dir) holding job directories and quarantined residue. */
 export const CLONE_STAGING_DIRNAME = ".cyrus-clone-staging";
 
 /** Local git config key written into a staged clone once git has exited 0. */
-const COMPLETE_MARKER_KEY = "cyrus.clonecomplete";
+const EMPTY_MARKER_KEY = "cyrus.clonecomplete";
 
 const DEFAULT_CLONE_TIMEOUT_MS = 20 * 60 * 1000;
 const DEFAULT_KILL_GRACE_MS = 5000;
@@ -75,10 +79,10 @@ export const CLONE_ERROR_DETAILS: Record<CloneErrorCategory, string> = {
 	invalid_repository_url:
 		"The repository URL is missing or not a supported Git URL.",
 	invalid_repository_name:
-		"The repository name must be a single path segment that does not start with a dot.",
+		"The repository name must be a single path segment and not a reserved name.",
 	invalid_clone_mode: 'clone_mode must be "ensure" or "status".',
 	destination_conflict:
-		"The destination already holds something other than a checkout of this repository. It was left untouched.",
+		"The destination holds something other than a usable checkout of this repository. It was left untouched.",
 	clone_cancelled:
 		"The clone was cancelled because the repository was removed.",
 	repository_unavailable:
@@ -107,21 +111,29 @@ export const CLONE_ERROR_HTTP_STATUS: Record<CloneErrorCategory, number> = {
 	internal_error: 500,
 };
 
+function log(jobId: string, outcome: string): void {
+	console.log(`[RepositoryClone] job ${jobId}: ${outcome}`);
+}
+
 // ---------------------------------------------------------------------------
 // Input validation and URL handling
 // ---------------------------------------------------------------------------
 
+const RESERVED_NAMES = new Set([".", "..", ".git", CLONE_STAGING_DIRNAME]);
+
 /**
- * A repository name becomes a directory directly under the repos dir, so it
- * must be one path segment. Leading dots are reserved (staging directory).
+ * A repository name (or Linear team key) becomes one directory, so it must be
+ * a single path segment. Dot-names such as `.github` are valid; `.`, `..`,
+ * `.git` and the staging directory are reserved.
  */
 export function isValidRepositoryName(name: unknown): name is string {
 	return (
 		typeof name === "string" &&
 		name.length > 0 &&
 		name.length <= 255 &&
-		!name.startsWith(".") &&
-		!/[/\\\0\r\n]/.test(name)
+		!RESERVED_NAMES.has(name.toLowerCase()) &&
+		// biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters
+		!/[/\\\x00-\x1f\x7f]/.test(name)
 	);
 }
 
@@ -133,50 +145,51 @@ export interface NormalizedRepoUrl {
 
 const ALLOWED_SCHEMES = new Set(["https", "http", "ssh", "git", "file"]);
 
+function cleanRepoPath(p: string, lower: boolean): string {
+	const out = p
+		.replace(/^\/+/, "")
+		.replace(/\/+$/, "")
+		.replace(/\.git$/i, "")
+		.replace(/\/+$/, "");
+	return lower ? out.toLowerCase() : out;
+}
+
+function parseRepoUrl(url: string): NormalizedRepoUrl | null {
+	if (url.includes("://")) {
+		const parsed = new URL(url);
+		const scheme = parsed.protocol.replace(/:$/, "").toLowerCase();
+		if (!ALLOWED_SCHEMES.has(scheme)) return null;
+		const isFile = scheme === "file";
+		const host = isFile
+			? ""
+			: parsed.hostname.toLowerCase().replace(/^www\./, "");
+		const path = cleanRepoPath(decodeURIComponent(parsed.pathname), !isFile);
+		return path && (isFile || host) ? { scheme, host, path } : null;
+	}
+	// scp-like syntax: [user@]host:path
+	const scp = url.match(/^(?:[^@/:]+@)?([^@/:]+):(.+)$/);
+	if (!scp?.[1] || !scp[2]) return null;
+	const path = cleanRepoPath(scp[2], true);
+	return path ? { scheme: "ssh", host: scp[1].toLowerCase(), path } : null;
+}
+
 /**
  * Parse a clone URL into a comparable form, or null when it is not a
- * supported Git URL. Rejects option-like values and control characters so the
- * URL can never be read as a flag.
+ * supported Git URL (including malformed percent-encoding). Rejects
+ * option-like values and whitespace so the URL can never be read as a flag.
  */
 export function normalizeRepoUrl(raw: unknown): NormalizedRepoUrl | null {
 	if (typeof raw !== "string") return null;
 	const url = raw.trim();
 	if (!url || url.startsWith("-") || /[\s\0]/.test(url)) return null;
-
-	const cleanPath = (p: string, lower: boolean) => {
-		let out = p.replace(/^\/+/, "").replace(/\/+$/, "");
-		out = out.replace(/\.git$/i, "").replace(/\/+$/, "");
-		return lower ? out.toLowerCase() : out;
-	};
-
-	if (url.includes("://")) {
-		let parsed: URL;
-		try {
-			parsed = new URL(url);
-		} catch {
-			return null;
-		}
-		const scheme = parsed.protocol.replace(/:$/, "").toLowerCase();
-		if (!ALLOWED_SCHEMES.has(scheme)) return null;
-		if (scheme === "file") {
-			const path = cleanPath(decodeURIComponent(parsed.pathname), false);
-			return path ? { scheme, host: "", path } : null;
-		}
-		const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-		const path = cleanPath(decodeURIComponent(parsed.pathname), true);
-		return host && path ? { scheme, host, path } : null;
+	try {
+		return parseRepoUrl(url);
+	} catch {
+		return null;
 	}
-
-	// scp-like syntax: [user@]host:path
-	const scp = url.match(/^(?:[^@/:]+@)?([^@/:]+):(.+)$/);
-	if (scp?.[1] && scp[2]) {
-		const path = cleanPath(scp[2], true);
-		return path ? { scheme: "ssh", host: scp[1].toLowerCase(), path } : null;
-	}
-	return null;
 }
 
-/** Strip credentials from a URL before it is logged or returned. */
+/** Strip credentials from a URL before it is returned to the caller. */
 export function redactRepoUrl(raw: string): string {
 	if (!raw.includes("://")) return raw;
 	try {
@@ -207,6 +220,63 @@ export function repoUrlsMatch(
 }
 
 // ---------------------------------------------------------------------------
+// git helpers
+// ---------------------------------------------------------------------------
+
+interface RunResult {
+	code: number | null;
+	stdout: string;
+}
+
+/**
+ * Run git without a shell. stdout is captured (bounded) only when asked, so
+ * commands with large output (e.g. reading the whole index) stay cheap.
+ */
+function runGit(
+	cwd: string,
+	args: string[],
+	capture = true,
+): Promise<RunResult> {
+	return new Promise((resolve) => {
+		let stdout = "";
+		const child = spawn("git", ["-c", "core.fsmonitor=false", ...args], {
+			cwd,
+			env: {
+				...process.env,
+				GIT_OPTIONAL_LOCKS: "0",
+				GIT_TERMINAL_PROMPT: "0",
+			},
+			stdio: ["ignore", capture ? "pipe" : "ignore", "ignore"],
+			timeout: GIT_READ_TIMEOUT_MS,
+			windowsHide: true,
+		});
+		child.stdout?.on("data", (chunk: Buffer) => {
+			if (stdout.length < 64 * 1024) stdout += chunk.toString();
+		});
+		child.on("error", () => resolve({ code: null, stdout: "" }));
+		child.on("close", (code) => resolve({ code, stdout: stdout.trim() }));
+	});
+}
+
+async function gitOk(cwd: string, args: string[]): Promise<boolean> {
+	return (await runGit(cwd, args, false)).code === 0;
+}
+
+async function gitOut(cwd: string, args: string[]): Promise<string | null> {
+	const r = await runGit(cwd, args);
+	return r.code === 0 ? r.stdout : null;
+}
+
+function lstatOrNull(p: string): ReturnType<typeof lstatSync> | null {
+	try {
+		return lstatSync(p);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw error;
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Checkout validation (read-only)
 // ---------------------------------------------------------------------------
 
@@ -215,144 +285,80 @@ export type CheckoutState =
 	| { kind: "empty_dir" }
 	| { kind: "complete" }
 	| { kind: "incomplete" }
-	| { kind: "conflict"; reason: string };
-
-function readOnlyGitEnv(): NodeJS.ProcessEnv {
-	return {
-		...process.env,
-		GIT_OPTIONAL_LOCKS: "0",
-		GIT_TERMINAL_PROMPT: "0",
-	};
-}
-
-async function gitRead(
-	cwd: string,
-	args: string[],
-): Promise<{ ok: boolean; stdout: string }> {
-	try {
-		const { stdout } = await execFileAsync(
-			"git",
-			["-c", "core.fsmonitor=false", ...args],
-			{
-				cwd,
-				env: readOnlyGitEnv(),
-				timeout: GIT_READ_TIMEOUT_MS,
-				maxBuffer: 1024 * 1024,
-			},
-		);
-		return { ok: true, stdout: String(stdout).trim() };
-	} catch {
-		return { ok: false, stdout: "" };
-	}
-}
-
-function safeRealpath(p: string): string {
-	try {
-		return realpathSync(p);
-	} catch {
-		return p;
-	}
-}
+	| { kind: "conflict" };
 
 /**
- * Inspect `path` without modifying it.
+ * Inspect `path` without modifying it or following symlinks.
  *
- * - complete: a checkout root whose origin is `expected` and which has a HEAD
- *   commit and an index, or — for a legitimately empty repository — the
- *   completion marker this runtime writes before publishing.
- * - incomplete: only `.git` (origin `expected`, no commits, no refs) — the
- *   residue of a clone interrupted during fetch. Safe to set aside.
- * - conflict: anything else that is not absent or an empty directory,
- *   including every case we cannot verify.
+ * - complete: a checkout root (real `.git` directory) whose origin is
+ *   `expected` and that either has a HEAD commit with its tree and a readable
+ *   index, or is a genuinely empty repository this runtime published (HEAD
+ *   names an unborn branch, no refs, nothing but `.git`, completion marker).
+ * - incomplete: the same empty shape without the marker — the residue of a
+ *   clone interrupted during fetch. Safe to set aside.
+ * - conflict: everything else, including anything broken or unverifiable.
  */
 export async function inspectCheckout(
 	path: string,
 	expected: NormalizedRepoUrl,
 ): Promise<CheckoutState> {
-	let st: ReturnType<typeof statSync>;
-	try {
-		st = statSync(path);
-	} catch (error) {
-		const code = (error as NodeJS.ErrnoException).code;
-		if (code === "ENOENT") {
-			try {
-				lstatSync(path);
-				return { kind: "conflict", reason: "dangling symlink" };
-			} catch {
-				return { kind: "absent" };
-			}
-		}
-		return { kind: "conflict", reason: `unreadable (${code ?? "unknown"})` };
-	}
-	if (!st.isDirectory()) return { kind: "conflict", reason: "not a directory" };
-
+	const conflict: CheckoutState = { kind: "conflict" };
+	let st: ReturnType<typeof lstatSync> | null;
 	let entries: string[];
+	let realPath: string;
 	try {
+		st = lstatOrNull(path);
+		if (!st) return { kind: "absent" };
+		if (!st.isDirectory()) return conflict; // includes symlinks
 		entries = readdirSync(path);
+		if (entries.length === 0) return { kind: "empty_dir" };
+		const dotGit = lstatOrNull(join(path, ".git"));
+		if (!dotGit?.isDirectory()) return conflict; // missing, file or symlink
+		realPath = realpathSync(path);
 	} catch {
-		return { kind: "conflict", reason: "unreadable directory" };
-	}
-	if (entries.length === 0) return { kind: "empty_dir" };
-	if (!entries.includes(".git")) {
-		return { kind: "conflict", reason: "not a git repository" };
+		return conflict;
 	}
 
-	const top = await gitRead(path, ["rev-parse", "--show-toplevel"]);
-	if (!top.ok) {
-		// git cannot read it: we cannot tell whose it is, so never touch it.
-		return { kind: "conflict", reason: "unreadable git repository" };
-	}
-	if (safeRealpath(top.stdout) !== safeRealpath(path)) {
-		return { kind: "conflict", reason: "not a checkout root" };
+	const top = await gitOut(path, ["rev-parse", "--show-toplevel"]);
+	if (top === null || top !== realPath) return conflict;
+
+	const origin = await gitOut(path, ["config", "--get", "remote.origin.url"]);
+	if (origin === null || !repoUrlsMatch(normalizeRepoUrl(origin), expected)) {
+		return conflict;
 	}
 
-	const origin = await gitRead(path, ["config", "--get", "remote.origin.url"]);
-	if (!origin.ok) return { kind: "conflict", reason: "no origin remote" };
-	if (!repoUrlsMatch(normalizeRepoUrl(origin.stdout), expected)) {
-		return { kind: "conflict", reason: "origin is a different repository" };
-	}
-
-	const head = await gitRead(path, [
-		"rev-parse",
-		"--verify",
-		"-q",
-		"HEAD^{commit}",
-	]);
-	if (head.ok) {
-		const tree = await gitRead(path, ["cat-file", "-e", "HEAD^{tree}"]);
-		const indexPath = await gitRead(path, [
+	if (await gitOk(path, ["rev-parse", "--verify", "-q", "HEAD^{commit}"])) {
+		const indexPath = await gitOut(path, [
 			"rev-parse",
 			"--path-format=absolute",
 			"--git-path",
 			"index",
 		]);
-		let hasIndex = false;
-		try {
-			hasIndex = indexPath.ok && statSync(indexPath.stdout).isFile();
-		} catch {
-			hasIndex = false;
-		}
-		// A commit without an index (interrupted checkout) may sit next to
-		// partially written files: too uncertain to move, so report conflict.
-		return tree.ok && hasIndex
-			? { kind: "complete" }
-			: { kind: "conflict", reason: "checkout without index" };
+		const usable =
+			(await gitOk(path, ["cat-file", "-e", "HEAD^{tree}"])) &&
+			indexPath !== null &&
+			lstatOrNullSafe(indexPath)?.isFile() === true &&
+			// Fails on a corrupt or unreadable index.
+			(await gitOk(path, ["ls-files", "--stage"]));
+		return usable ? { kind: "complete" } : conflict;
 	}
 
-	// Unborn HEAD: an empty repository (or a remote whose HEAD names a missing
-	// branch) is only trusted when this runtime published it.
-	const marker = await gitRead(path, ["config", "--get", COMPLETE_MARKER_KEY]);
-	if (marker.ok && marker.stdout === "true") return { kind: "complete" };
+	// No HEAD commit: only the exact shape of an empty repository qualifies.
+	const emptyShape =
+		entries.length === 1 &&
+		(await gitOk(path, ["symbolic-ref", "-q", "HEAD"])) &&
+		(await gitOut(path, ["for-each-ref", "--count=1"])) === "";
+	if (!emptyShape) return conflict; // e.g. dangling default branch
+	const marker = await gitOut(path, ["config", "--get", EMPTY_MARKER_KEY]);
+	return marker === "true" ? { kind: "complete" } : { kind: "incomplete" };
+}
 
-	// The only state treated as an interrupted clone (safe to set aside and
-	// replace): nothing but `.git`, no commits and no refs at all — what a
-	// clone killed during fetch leaves behind. Anything else may hold user
-	// work and is reported as a conflict.
-	const refs = await gitRead(path, ["for-each-ref", "--count=1"]);
-	if (entries.length === 1 && refs.ok && refs.stdout === "") {
-		return { kind: "incomplete" };
+function lstatOrNullSafe(p: string): ReturnType<typeof lstatSync> | null {
+	try {
+		return lstatOrNull(p);
+	} catch {
+		return null;
 	}
-	return { kind: "conflict", reason: "unverifiable checkout" };
 }
 
 // ---------------------------------------------------------------------------
@@ -417,24 +423,13 @@ export function buildCloneEnv(
 	return env;
 }
 
+/** Map git/gh stderr to a category. The text itself is never logged or returned. */
 function categorizeCloneFailure(stderr: string): CloneErrorCategory {
-	const s = stderr.toLowerCase();
-	if (
-		/authentication failed|could not read (username|password)|terminal prompts disabled|permission denied|repository not found|not found|access denied|returned error: 40[134]|does not appear to be a git repository|does not exist|could not find repository|http 40[134]/.test(
-			s,
-		)
-	) {
-		return "repository_unavailable";
-	}
-	return "clone_failed";
-}
-
-interface SpawnOutcome {
-	code: number | null;
-	timedOut: boolean;
-	cancelled: boolean;
-	spawnError?: NodeJS.ErrnoException;
-	stderrTail: string;
+	return /authentication failed|could not read (username|password)|terminal prompts disabled|permission denied|repository not found|not found|access denied|returned error: 40[134]|does not appear to be a git repository|does not exist|could not find repository|http 40[134]/i.test(
+		stderr,
+	)
+		? "repository_unavailable"
+		: "clone_failed";
 }
 
 // ---------------------------------------------------------------------------
@@ -454,12 +449,13 @@ export interface RepositoryCloneManagerOptions {
 	timeoutMs?: number;
 	killGraceMs?: number;
 	/** Test hook, awaited after the staged clone validates and before publication. */
-	beforePublish?: (name: string) => Promise<void>;
+	beforePublish?: () => Promise<void>;
+	/** Test hook, awaited inside ensure() after inspecting the destination. */
+	afterEnsureInspect?: () => Promise<void>;
 }
 
 interface CloneJob {
-	name: string;
-	url: string;
+	id: string;
 	normalized: NormalizedRepoUrl;
 	startedAt: Date;
 	cancelled: boolean;
@@ -467,15 +463,16 @@ interface CloneJob {
 	promise: Promise<CloneResult>;
 }
 
-interface FinishedRecord {
-	normalized: NormalizedRepoUrl;
-	result: CloneResult;
-}
-
 export class RepositoryCloneManager {
 	private readonly jobs = new Map<string, CloneJob>();
-	private readonly finished = new Map<string, FinishedRecord>();
-	private readonly stagingRoot: string;
+	private readonly finished = new Map<
+		string,
+		{ normalized: NormalizedRepoUrl; result: CloneResult }
+	>();
+	/** Bumped on every delete start/end, so an ensure that raced a delete can tell. */
+	private readonly generations = new Map<string, number>();
+	private readonly deleting = new Set<string>();
+	readonly stagingRoot: string;
 
 	constructor(
 		readonly reposDir: string,
@@ -493,43 +490,41 @@ export class RepositoryCloneManager {
 		return this.jobs.size;
 	}
 
-	private timeoutMs(): number {
-		if (this.options.timeoutMs) return this.options.timeoutMs;
-		const fromEnv = Number.parseInt(
-			process.env.CYRUS_REPOSITORY_CLONE_TIMEOUT_MS ?? "",
-			10,
-		);
-		return Number.isFinite(fromEnv) && fromEnv > 0
-			? fromEnv
-			: DEFAULT_CLONE_TIMEOUT_MS;
+	// Case-insensitive filesystems map `Repo` and `repo` to one directory.
+	private key(name: string): string {
+		return name.toLowerCase();
+	}
+
+	private generation(key: string): number {
+		return this.generations.get(key) ?? 0;
+	}
+
+	private pending(job: CloneJob): CloneResult {
+		return {
+			ok: true,
+			action: "pending",
+			startedAt: job.startedAt.toISOString(),
+		};
 	}
 
 	/** Read-only: never creates, removes or starts anything. */
 	async status(req: CloneRequest): Promise<CloneResult> {
-		const job = this.jobs.get(req.name);
+		const key = this.key(req.name);
+		const job = this.jobs.get(key);
 		if (job) {
 			return repoUrlsMatch(job.normalized, req.normalized)
-				? {
-						ok: true,
-						action: "pending",
-						startedAt: job.startedAt.toISOString(),
-					}
+				? this.pending(job)
 				: { ok: false, category: "destination_conflict" };
 		}
 		const state = await inspectCheckout(
 			this.destinationFor(req.name),
 			req.normalized,
 		);
-		// A job may have started while we were inspecting.
-		const raced = this.jobs.get(req.name);
+		const raced = this.jobs.get(key);
 		if (raced && repoUrlsMatch(raced.normalized, req.normalized)) {
-			return {
-				ok: true,
-				action: "pending",
-				startedAt: raced.startedAt.toISOString(),
-			};
+			return this.pending(raced);
 		}
-		const record = this.finished.get(req.name);
+		const record = this.finished.get(key);
 		const sameRepo =
 			record !== undefined && repoUrlsMatch(record.normalized, req.normalized);
 		switch (state.kind) {
@@ -560,308 +555,247 @@ export class RepositoryCloneManager {
 	async ensure(
 		req: CloneRequest,
 	): Promise<{ result: CloneResult; job?: Promise<CloneResult> }> {
-		const existing = this.jobs.get(req.name);
-		if (existing) return this.joinResult(existing, req);
+		const key = this.key(req.name);
+		if (this.deleting.has(key)) {
+			return { result: { ok: false, category: "clone_cancelled" } };
+		}
+		const existing = this.jobs.get(key);
+		if (existing) return this.join(existing, req);
 
+		const generation = this.generation(key);
 		const state = await inspectCheckout(
 			this.destinationFor(req.name),
 			req.normalized,
 		);
+		if (this.options.afterEnsureInspect)
+			await this.options.afterEnsureInspect();
 
-		// Re-check after the await: another request may have started a job.
-		const raced = this.jobs.get(req.name);
-		if (raced) return this.joinResult(raced, req);
-
-		if (state.kind === "complete") {
-			return { result: await this.status(req) };
+		// Re-check after the awaits: a delete or another ensure may have run.
+		if (this.deleting.has(key) || this.generation(key) !== generation) {
+			return { result: { ok: false, category: "clone_cancelled" } };
 		}
+		const raced = this.jobs.get(key);
+		if (raced) return this.join(raced, req);
+
+		if (state.kind === "complete") return { result: await this.status(req) };
 		if (state.kind === "conflict") {
 			return { result: { ok: false, category: "destination_conflict" } };
 		}
-
 		// absent / empty_dir / incomplete: an explicit ensure is a new attempt.
-		this.finished.delete(req.name);
-		const job = this.startJob(req);
-		return {
-			result: {
-				ok: true,
-				action: "pending",
-				startedAt: job.startedAt.toISOString(),
-			},
-			job: job.promise,
-		};
+		this.finished.delete(key);
+		const job = this.startJob(key, req);
+		return { result: this.pending(job), job: job.promise };
 	}
 
-	private joinResult(
+	private join(
 		job: CloneJob,
 		req: CloneRequest,
 	): { result: CloneResult; job?: Promise<CloneResult> } {
-		if (!repoUrlsMatch(job.normalized, req.normalized)) {
-			return { result: { ok: false, category: "destination_conflict" } };
-		}
-		return {
-			result: {
-				ok: true,
-				action: "pending",
-				startedAt: job.startedAt.toISOString(),
-			},
-			job: job.promise,
-		};
+		return repoUrlsMatch(job.normalized, req.normalized)
+			? { result: this.pending(job), job: job.promise }
+			: { result: { ok: false, category: "destination_conflict" } };
 	}
 
 	/**
-	 * Cancel any running clone for `name`, wait for it to stop, and forget its
-	 * outcome. Used before a repository is deleted so a clone that is still
-	 * running can never publish after the deletion.
+	 * Start deleting `name`: new ensures are refused, and a running clone is
+	 * cancelled and awaited so it can never publish after the deletion.
+	 * Always pair with endDelete().
 	 */
-	async cancel(name: string): Promise<boolean> {
-		const job = this.jobs.get(name);
-		this.finished.delete(name);
+	async beginDelete(name: string): Promise<boolean> {
+		const key = this.key(name);
+		this.deleting.add(key);
+		this.generations.set(key, this.generation(key) + 1);
+		this.finished.delete(key);
+		const job = this.jobs.get(key);
 		if (!job) return false;
 		job.cancelled = true;
 		if (job.child) killTree(job.child, "SIGTERM");
 		await job.promise;
-		this.finished.delete(name);
 		return true;
 	}
 
-	/** Remove staging clones and quarantined partial checkouts for `name`. */
-	removeStaging(name: string): void {
-		rmSync(join(this.stagingRoot, name), {
-			recursive: true,
-			force: true,
-			maxRetries: 3,
-		});
+	endDelete(name: string): void {
+		const key = this.key(name);
+		this.deleting.delete(key);
+		this.generations.set(key, this.generation(key) + 1);
+		this.finished.delete(key);
 	}
 
-	private startJob(req: CloneRequest): CloneJob {
+	private timeoutMs(): number {
+		if (this.options.timeoutMs) return this.options.timeoutMs;
+		const fromEnv = Number.parseInt(
+			process.env.CYRUS_REPOSITORY_CLONE_TIMEOUT_MS ?? "",
+			10,
+		);
+		return Number.isFinite(fromEnv) && fromEnv > 0
+			? fromEnv
+			: DEFAULT_CLONE_TIMEOUT_MS;
+	}
+
+	private startJob(key: string, req: CloneRequest): CloneJob {
 		const job: CloneJob = {
-			name: req.name,
-			url: req.url,
+			id: randomBytes(4).toString("hex"),
 			normalized: req.normalized,
 			startedAt: new Date(),
 			cancelled: false,
 			promise: Promise.resolve({ ok: false, category: "internal_error" }),
 		};
-		this.jobs.set(req.name, job);
+		this.jobs.set(key, job);
 		job.promise = this.runJob(job, req)
-			.catch((error): CloneResult => {
-				console.error(
-					`[RepositoryClone] ${req.name}: unexpected error: ${error instanceof Error ? error.message : String(error)}`,
-				);
-				return { ok: false, category: "internal_error" };
-			})
+			.catch((): CloneResult => ({ ok: false, category: "internal_error" }))
 			.then((result) => {
-				if (this.jobs.get(req.name) === job) this.jobs.delete(req.name);
+				log(job.id, result.ok ? result.action : result.category);
+				if (this.jobs.get(key) === job) this.jobs.delete(key);
 				if (!job.cancelled) {
-					this.finished.set(req.name, { normalized: req.normalized, result });
+					this.finished.set(key, { normalized: req.normalized, result });
 				}
 				return result;
 			});
 		return job;
 	}
 
-	private async runJob(job: CloneJob, req: CloneRequest): Promise<CloneResult> {
-		const nameStaging = join(this.stagingRoot, req.name);
-		mkdirSync(nameStaging, { recursive: true });
-		// Leftovers from an interrupted clone (crash/restart) are never reused.
-		for (const entry of readdirSync(nameStaging)) {
-			if (entry.startsWith("clone-")) {
-				rmSync(join(nameStaging, entry), {
-					recursive: true,
-					force: true,
-					maxRetries: 3,
-				});
-			}
+	/** Create (or accept) the staging root; refuse anything but a real directory. */
+	private prepareStagingRoot(): void {
+		mkdirSync(this.reposDir, { recursive: true });
+		try {
+			mkdirSync(this.stagingRoot, { mode: 0o700 });
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 		}
-		const staging = join(
-			nameStaging,
-			`clone-${process.pid}-${randomBytes(4).toString("hex")}`,
-		);
-		const cleanup = () => {
-			try {
-				rmSync(staging, { recursive: true, force: true, maxRetries: 3 });
-			} catch (error) {
-				console.warn(
-					`[RepositoryClone] ${req.name}: could not remove staging clone: ${error instanceof Error ? error.message : String(error)}`,
-				);
+		const st = lstatSync(this.stagingRoot);
+		if (!st.isDirectory()) throw new Error("staging root is not a directory");
+	}
+
+	private async runJob(job: CloneJob, req: CloneRequest): Promise<CloneResult> {
+		this.prepareStagingRoot();
+		// Private to this job (mode 0700, unique name). Only this directory is
+		// ever removed by this job; nothing else in the staging root is touched.
+		const jobDir = mkdtempSync(join(this.stagingRoot, "job-"));
+		const checkout = join(jobDir, "checkout");
+		const discard = () => {
+			const st = lstatOrNullSafe(jobDir);
+			if (st?.isDirectory()) {
+				rmSync(jobDir, { recursive: true, force: true, maxRetries: 3 });
 			}
 		};
+		const fail = (category: CloneErrorCategory): CloneResult => {
+			try {
+				discard();
+			} catch {
+				log(job.id, "staging cleanup failed");
+			}
+			return { ok: false, category };
+		};
 
-		const outcome = await this.spawnClone(job, req, staging);
-		if (outcome.cancelled || job.cancelled) {
-			cleanup();
-			return { ok: false, category: "clone_cancelled" };
-		}
-		if (outcome.spawnError) {
-			cleanup();
-			const category: CloneErrorCategory =
-				outcome.spawnError.code === "ENOENT"
+		const outcome = await this.spawnClone(job, req, jobDir, checkout);
+		if (job.cancelled) return fail("clone_cancelled");
+		if (outcome.spawnErrorCode) {
+			return fail(
+				outcome.spawnErrorCode === "ENOENT"
 					? "clone_tool_unavailable"
-					: "clone_failed";
-			this.logFailure(req, category, outcome.spawnError.message);
-			return { ok: false, category };
+					: "clone_failed",
+			);
 		}
-		if (outcome.timedOut) {
-			cleanup();
-			this.logFailure(req, "clone_timeout", outcome.stderrTail);
-			return { ok: false, category: "clone_timeout" };
-		}
-		if (outcome.code !== 0) {
-			cleanup();
-			const category = categorizeCloneFailure(outcome.stderrTail);
-			this.logFailure(req, category, outcome.stderrTail);
-			return { ok: false, category };
-		}
+		if (outcome.timedOut) return fail("clone_timeout");
+		if (outcome.code !== 0) return fail(categorizeCloneFailure(outcome.stderr));
 
-		// git exited 0: mark the staged clone complete (this is what lets a
-		// legitimately empty repository validate), then validate it.
-		const marked = await gitWrite(staging, [
+		// git exited 0. The marker only matters for a genuinely empty
+		// repository; inspectCheckout ignores it for anything else.
+		const marked = await gitOk(checkout, [
 			"config",
 			"--local",
-			COMPLETE_MARKER_KEY,
+			EMPTY_MARKER_KEY,
 			"true",
 		]);
-		const stagedState = marked
-			? await inspectCheckout(staging, req.normalized)
-			: ({ kind: "conflict", reason: "marker" } as CheckoutState);
-		if (stagedState.kind !== "complete") {
-			cleanup();
-			this.logFailure(
-				req,
-				"clone_verification_failed",
-				stagedState.kind === "conflict" ? stagedState.reason : stagedState.kind,
-			);
-			return { ok: false, category: "clone_verification_failed" };
-		}
+		if (!marked) return fail("clone_verification_failed");
+		const staged = await inspectCheckout(checkout, req.normalized);
+		if (staged.kind !== "complete") return fail("clone_verification_failed");
 
-		if (this.options.beforePublish) await this.options.beforePublish(req.name);
+		if (this.options.beforePublish) await this.options.beforePublish();
 
 		const dest = this.destinationFor(req.name);
 		const destState = await inspectCheckout(dest, req.normalized);
-		if (job.cancelled) {
-			cleanup();
-			return { ok: false, category: "clone_cancelled" };
-		}
+		if (job.cancelled) return fail("clone_cancelled");
 		if (destState.kind === "complete") {
-			// Someone else produced a usable checkout meanwhile; keep theirs.
-			cleanup();
+			// A usable checkout appeared meanwhile; keep it.
+			discard();
 			return { ok: true, action: "verified" };
 		}
-		if (destState.kind === "conflict") {
-			cleanup();
-			this.logFailure(req, "destination_conflict", destState.reason);
-			return { ok: false, category: "destination_conflict" };
-		}
+		if (destState.kind === "conflict") return fail("destination_conflict");
 
-		// Publication: synchronous from here on, so a cancellation (which only
-		// runs between awaits) is either seen above or happens after publish.
+		// Publication is synchronous from here, so a cancellation (which can
+		// only run between awaits) was either seen above or comes after.
 		try {
-			this.publish(staging, dest, destState, nameStaging);
-		} catch (error) {
-			cleanup();
-			const code = (error as NodeJS.ErrnoException).code;
-			const category: CloneErrorCategory =
-				code === "ENOTEMPTY" || code === "EEXIST" || code === "ENOTDIR"
-					? "destination_conflict"
-					: "clone_failed";
-			this.logFailure(
-				req,
-				category,
-				error instanceof Error ? error.message : String(error),
-			);
-			return { ok: false, category };
+			this.publish(jobDir, checkout, dest, destState);
+		} catch {
+			return fail("destination_conflict");
 		}
-		console.log(
-			`[RepositoryClone] ${req.name}: cloned ${redactRepoUrl(req.url)} into ${dest}`,
-		);
+		try {
+			rmdirSync(jobDir); // now empty; never recursive on success
+		} catch {
+			log(job.id, "staging cleanup failed");
+		}
 		return { ok: true, action: "cloned" };
 	}
 
 	private publish(
-		staging: string,
+		jobDir: string,
+		checkout: string,
 		dest: string,
-		destState: CheckoutState,
-		nameStaging: string,
+		inspected: CheckoutState,
 	): void {
-		// Re-check synchronously: the destination must still be what we
-		// inspected. Never replace anything that is not empty or ours.
-		let current: CheckoutState["kind"] = "absent";
-		try {
-			const st = lstatSync(dest);
-			if (st.isDirectory()) {
-				const names = readdirSync(dest);
-				current =
-					names.length === 0
-						? "empty_dir"
-						: names.length === 1 && names[0] === ".git"
-							? "incomplete"
-							: "conflict";
+		// Re-check synchronously that the destination is still what we
+		// inspected; never replace anything else.
+		const st = lstatOrNull(dest);
+		if (st) {
+			if (!st.isDirectory()) throw new Error("conflict");
+			const names = readdirSync(dest);
+			if (names.length === 0) {
+				rmdirSync(dest);
+			} else if (
+				inspected.kind === "incomplete" &&
+				names.length === 1 &&
+				names[0] === ".git"
+			) {
+				// Interrupted-clone residue: set aside, never deleted.
+				renameSync(
+					dest,
+					join(this.stagingRoot, `quarantine-${basename(jobDir).slice(4)}`),
+				);
 			} else {
-				current = "conflict";
+				throw new Error("conflict");
 			}
-		} catch {
-			current = "absent";
+		} else if (inspected.kind === "incomplete") {
+			throw new Error("conflict");
 		}
-		if (current === "empty_dir") {
-			rmdirSync(dest);
-		} else if (current === "incomplete") {
-			if (destState.kind !== "incomplete") {
-				const err = new Error("destination changed") as NodeJS.ErrnoException;
-				err.code = "EEXIST";
-				throw err;
-			}
-			// Keep the partial checkout (never delete user data); it is removed
-			// with the repository.
-			const quarantine = join(
-				nameStaging,
-				`incomplete-${Date.now()}-${randomBytes(3).toString("hex")}`,
-			);
-			renameSync(dest, quarantine);
-			console.warn(
-				`[RepositoryClone] moved incomplete checkout at ${dest} to ${quarantine}`,
-			);
-		} else if (current === "conflict") {
-			const err = new Error(
-				"destination changed or is not a directory",
-			) as NodeJS.ErrnoException;
-			err.code = "ENOTDIR";
-			throw err;
-		}
-		renameSync(staging, dest);
-	}
-
-	private logFailure(req: CloneRequest, category: string, detail: string) {
-		const scrubbed = detail
-			.replace(/\/\/[^/@\s]*@/g, "//")
-			.trim()
-			.split("\n")
-			.slice(-5)
-			.join(" | ");
-		console.error(
-			`[RepositoryClone] ${req.name}: ${category} cloning ${redactRepoUrl(req.url)}${scrubbed ? `: ${scrubbed}` : ""}`,
-		);
+		renameSync(checkout, dest);
 	}
 
 	private spawnClone(
 		job: CloneJob,
 		req: CloneRequest,
-		staging: string,
-	): Promise<SpawnOutcome> {
+		jobDir: string,
+		checkout: string,
+	): Promise<{
+		code: number | null;
+		timedOut: boolean;
+		spawnErrorCode?: string;
+		stderr: string;
+	}> {
 		installExitHook();
 		const [command, args] = req.useGit
-			? ["git", ["clone", "--", req.url, staging]]
-			: ["gh", ["repo", "clone", req.url, staging]];
+			? ["git", ["clone", "--", req.url, checkout]]
+			: ["gh", ["repo", "clone", req.url, checkout]];
 
-		return new Promise<SpawnOutcome>((resolve) => {
-			let stderrTail = "";
+		return new Promise((resolve) => {
+			let stderr = "";
 			let timedOut = false;
-			let spawnError: NodeJS.ErrnoException | undefined;
+			let spawnErrorCode: string | undefined;
 			let killTimer: NodeJS.Timeout | undefined;
 			let settled = false;
 
 			const child = spawn(command, args, {
-				cwd: this.reposDir,
+				cwd: jobDir,
 				env: buildCloneEnv(),
 				stdio: ["ignore", "ignore", "pipe"],
 				detached: process.platform !== "win32",
@@ -881,14 +815,13 @@ export class RepositoryCloneManager {
 				timedOut = true;
 				escalate();
 			}, this.timeoutMs());
-			// A cancel() may have landed before the child existed.
-			if (job.cancelled) escalate();
+			// Catches a cancellation that landed before the child existed.
 			const cancelPoll = setInterval(() => {
 				if (job.cancelled) escalate();
 			}, 100);
 
 			child.stderr?.on("data", (chunk: Buffer) => {
-				stderrTail = (stderrTail + chunk.toString()).slice(-STDERR_TAIL_BYTES);
+				stderr = (stderr + chunk.toString()).slice(-STDERR_TAIL_BYTES);
 			});
 			const finish = (code: number | null) => {
 				if (settled) return;
@@ -898,35 +831,16 @@ export class RepositoryCloneManager {
 				if (killTimer) clearTimeout(killTimer);
 				activeChildren.delete(child);
 				job.child = undefined;
-				// Make sure nothing in the group keeps writing to staging.
+				// Make sure nothing left in the group keeps writing.
 				killTree(child, "SIGKILL");
-				resolve({
-					code,
-					timedOut,
-					cancelled: job.cancelled,
-					spawnError,
-					stderrTail,
-				});
+				resolve({ code, timedOut, spawnErrorCode, stderr });
 			};
 			child.on("error", (error: NodeJS.ErrnoException) => {
-				spawnError = error;
+				spawnErrorCode = error.code ?? "unknown";
 				finish(null);
 			});
 			child.on("close", (code) => finish(code));
 		});
-	}
-}
-
-async function gitWrite(cwd: string, args: string[]): Promise<boolean> {
-	try {
-		await execFileAsync("git", args, {
-			cwd,
-			env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-			timeout: GIT_READ_TIMEOUT_MS,
-		});
-		return true;
-	} catch {
-		return false;
 	}
 }
 

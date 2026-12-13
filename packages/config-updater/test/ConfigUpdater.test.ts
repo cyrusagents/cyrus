@@ -212,6 +212,24 @@ describe("ConfigUpdater repository clone protocol routes", () => {
 		});
 	});
 
+	it("never echoes exception messages in 500 responses", async () => {
+		vi.mocked(handleRepository).mockRejectedValue(
+			new Error("boom at /home/user/.cyrus/repos/secret https://x@host/r"),
+		);
+		const res = await fastify.inject({
+			method: "POST",
+			url: "/api/update/repository",
+			headers: { authorization: "Bearer k" },
+			payload,
+		});
+		expect(res.statusCode).toBe(500);
+		expect(res.json()).toEqual({
+			success: false,
+			error: "Internal server error",
+			category: "internal_error",
+		});
+	});
+
 	it("keeps 400 for errors without an explicit status (legacy)", async () => {
 		vi.mocked(handleRepository).mockResolvedValue({
 			success: false,

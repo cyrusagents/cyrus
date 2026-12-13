@@ -8,12 +8,13 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitHubTokenStore } from "cyrus-core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	handleRepository,
 	handleRepositoryDelete,
@@ -125,8 +126,9 @@ async function waitForSettled(
 	}
 }
 
-function stagingEntries(name: string): string[] {
-	const dir = join(reposDir, CLONE_STAGING_DIRNAME, name);
+/** Entries in the shared staging root (job dirs and quarantined residue). */
+function stagingEntries(): string[] {
+	const dir = join(reposDir, CLONE_STAGING_DIRNAME);
 	return existsSync(dir) ? readdirSync(dir) : [];
 }
 
@@ -209,7 +211,7 @@ describe("clone protocol: ensure", () => {
 		const dest = join(reposDir, "alpha");
 		expect(readFileSync(join(dest, "README.md"), "utf8")).toBe("# alpha\n");
 		expect(git(dest, "config", "--get", "remote.origin.url")).toBe(url);
-		expect(stagingEntries("alpha")).toEqual([]);
+		expect(stagingEntries()).toEqual([]);
 		expect(ghCalls()).toHaveLength(1);
 
 		// Ensure on a complete checkout does not clone again.
@@ -301,7 +303,7 @@ describe("clone protocol: ensure", () => {
 		});
 		await waitForSettled(payload);
 		expect(ghCalls()[0]).toMatch(
-			/^repo clone file:\/\/.+alpha\.git .+\/clone-/,
+			/^repo clone file:\/\/.+alpha\.git .+\/job-[^/]+\/checkout$/,
 		);
 	});
 });
@@ -328,7 +330,7 @@ describe("clone protocol: failures", () => {
 			(await handleRepositoryStatus(payload, cyrusHome, { manager })).success,
 		).toBe(false);
 		expect(existsSync(join(reposDir, "nope"))).toBe(false);
-		expect(stagingEntries("nope")).toEqual([]);
+		expect(stagingEntries()).toEqual([]);
 	});
 
 	it("bounds a hung clone with a deadline and kills it", async () => {
@@ -348,12 +350,12 @@ describe("clone protocol: failures", () => {
 		expect(Date.now() - t0).toBeLessThan(5000);
 		expect(settled).toMatchObject({ success: false, error: "clone_timeout" });
 		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
-		expect(stagingEntries("alpha")).toEqual([]);
+		expect(stagingEntries()).toEqual([]);
 	});
 
 	it("rejects traversal and option-like inputs", async () => {
 		const url = makeRemote("alpha", true);
-		for (const repository_name of ["..", "../escape", ".hidden", "a/b"]) {
+		for (const repository_name of ["..", "../escape", ".", "a/b"]) {
 			const res = await handleRepository(
 				{ repository_url: url, repository_name, clone_mode: "ensure" },
 				cyrusHome,
@@ -467,9 +469,9 @@ describe("destination protection and partial directories", () => {
 		});
 		expect(data(await waitForSettled(payload)).action).toBe("cloned");
 		expect(readFileSync(join(dest, "README.md"), "utf8")).toBe("# alpha\n");
-		const kept = stagingEntries("alpha");
+		const kept = stagingEntries();
 		expect(kept).toHaveLength(1);
-		expect(kept[0]).toMatch(/^incomplete-/);
+		expect(kept[0]).toMatch(/^quarantine-/);
 	});
 
 	it("replaces an empty destination directory", async () => {
@@ -482,15 +484,11 @@ describe("destination protection and partial directories", () => {
 		expect(data(await waitForSettled(payload)).action).toBe("cloned");
 	});
 
-	it("discards staging leftovers from a previous process on the next ensure", async () => {
+	it("leaves another process's staging leftovers untouched and never reuses them", async () => {
 		const url = makeRemote("alpha", true);
-		const leftover = join(
-			reposDir,
-			CLONE_STAGING_DIRNAME,
-			"alpha",
-			"clone-1-dead",
-		);
-		mkdirSync(join(leftover, ".git"), { recursive: true });
+		const leftover = join(reposDir, CLONE_STAGING_DIRNAME, "job-dead01");
+		mkdirSync(join(leftover, "checkout", ".git"), { recursive: true });
+		writeFileSync(join(leftover, "checkout", "keep.txt"), "x");
 		const payload = { repository_url: url, repository_name: "alpha" };
 		// A restart forgets in-memory state: status reports missing, not pending.
 		expect(
@@ -501,7 +499,8 @@ describe("destination protection and partial directories", () => {
 			manager,
 		});
 		expect(data(await waitForSettled(payload)).action).toBe("cloned");
-		expect(stagingEntries("alpha")).toEqual([]);
+		expect(stagingEntries()).toEqual(["job-dead01"]);
+		expect(existsSync(join(leftover, "checkout", "keep.txt"))).toBe(true);
 	});
 });
 
@@ -525,9 +524,7 @@ describe("cancellation and deletion races", () => {
 		expect(data(del)).toMatchObject({ cancelled_clone: true });
 		expect(manager.activeCount).toBe(0);
 		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
-		expect(existsSync(join(reposDir, CLONE_STAGING_DIRNAME, "alpha"))).toBe(
-			false,
-		);
+		expect(stagingEntries()).toEqual([]);
 		expect(
 			data(await handleRepositoryStatus(payload, cyrusHome, { manager }))
 				.action,
@@ -563,9 +560,7 @@ describe("cancellation and deletion races", () => {
 		release();
 		await del;
 		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
-		expect(existsSync(join(reposDir, CLONE_STAGING_DIRNAME, "alpha"))).toBe(
-			false,
-		);
+		expect(stagingEntries()).toEqual([]);
 	});
 
 	it("delete rejects traversal names", async () => {
@@ -667,5 +662,292 @@ describe("url helpers", () => {
 		expect(env.GIT_CONFIG_VALUE_1).toBe("!cyrus __git-credential");
 		expect(env.GIT_CONFIG_KEY_2).toBe("http.lowSpeedLimit");
 		expect(env.GIT_TERMINAL_PROMPT).toBe("0");
+	});
+});
+
+describe("names, encodings and symlinks", () => {
+	it("accepts dot-names such as .github", async () => {
+		const url = makeRemote(".github", true);
+		const payload = { repository_url: url, repository_name: ".github" };
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		expect(data(await waitForSettled(payload)).action).toBe("cloned");
+		const derived = await handleRepositoryStatus(
+			{ repository_url: url } as any,
+			cyrusHome,
+			{ manager },
+		);
+		expect(data(derived)).toMatchObject({ name: ".github", action: "cloned" });
+	});
+
+	it("rejects reserved names, including the staging directory", async () => {
+		const url = makeRemote("alpha", true);
+		for (const repository_name of [".git", CLONE_STAGING_DIRNAME, "a\nb"]) {
+			const res = await handleRepository(
+				{ repository_url: url, repository_name, clone_mode: "ensure" },
+				cyrusHome,
+				{ manager },
+			);
+			expect(res).toMatchObject({
+				error: "invalid_repository_name",
+				category: "invalid_repository_name",
+			});
+		}
+	});
+
+	it("fails safely on invalid percent-encoding", async () => {
+		for (const mode of ["ensure", "status"] as const) {
+			const res = await handleRepository(
+				{
+					repository_url: "https://github.com/org/%E0%A4%A.git",
+					repository_name: "x",
+					clone_mode: mode,
+				},
+				cyrusHome,
+				{ manager },
+			);
+			expect(res).toMatchObject({
+				error: "invalid_repository_url",
+				httpStatus: 400,
+			});
+		}
+	});
+
+	it("never follows a symlinked destination (status, ensure, delete)", async () => {
+		const url = makeRemote("alpha", true);
+		const elsewhere = join(root, "elsewhere");
+		git(root, "clone", "-q", url, elsewhere);
+		mkdirSync(reposDir, { recursive: true });
+		symlinkSync(elsewhere, join(reposDir, "alpha"));
+		const payload = { repository_url: url, repository_name: "alpha" };
+		expect(
+			await handleRepositoryStatus(payload, cyrusHome, { manager }),
+		).toMatchObject({ error: "destination_conflict" });
+		expect(
+			await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+				manager,
+			}),
+		).toMatchObject({ error: "destination_conflict" });
+		expect(
+			await handleRepositoryDelete(
+				{ repository_name: "alpha", linear_team_key: "" },
+				cyrusHome,
+				{ manager },
+			),
+		).toMatchObject({ success: false, category: "destination_conflict" });
+		expect(existsSync(join(elsewhere, "README.md"))).toBe(true);
+		expect(ghCalls()).toHaveLength(0);
+	});
+
+	it("refuses a symlinked staging root without writing through it", async () => {
+		const url = makeRemote("alpha", true);
+		const target = join(root, "redirect-target");
+		mkdirSync(target);
+		mkdirSync(reposDir, { recursive: true });
+		symlinkSync(target, join(reposDir, CLONE_STAGING_DIRNAME));
+		const payload = { repository_url: url, repository_name: "alpha" };
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		const settled = await waitForSettled(payload);
+		expect(settled.success).toBe(false);
+		expect(readdirSync(target)).toEqual([]);
+		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
+	});
+
+	it("delete skips a symlinked worktree directory", async () => {
+		const outside = join(root, "outside");
+		mkdirSync(join(outside, "alpha"), { recursive: true });
+		writeFileSync(join(outside, "alpha", "keep.txt"), "x");
+		mkdirSync(join(cyrusHome, "workspaces"), { recursive: true });
+		symlinkSync(outside, join(cyrusHome, "workspaces", "TEAM"));
+		mkdirSync(join(reposDir, "alpha"), { recursive: true });
+		const res = await handleRepositoryDelete(
+			{ repository_name: "alpha", linear_team_key: "TEAM" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(data(res)).toMatchObject({
+			action: "deleted",
+			worktrees_deleted: [],
+		});
+		expect(existsSync(join(outside, "alpha", "keep.txt"))).toBe(true);
+	});
+
+	it("delete never removes quarantined residue", async () => {
+		const quarantine = join(reposDir, CLONE_STAGING_DIRNAME, "quarantine-abc");
+		mkdirSync(join(quarantine, ".git"), { recursive: true });
+		mkdirSync(join(reposDir, "alpha"), { recursive: true });
+		await handleRepositoryDelete(
+			{ repository_name: "alpha", linear_team_key: "" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(existsSync(join(quarantine, ".git"))).toBe(true);
+	});
+});
+
+describe("delete racing an ensure that is still inspecting", () => {
+	it("the ensure is cancelled and no clone starts", async () => {
+		const url = makeRemote("alpha", true);
+		let release!: () => void;
+		let reached!: () => void;
+		const inspected = new Promise<void>((r) => {
+			reached = r;
+		});
+		manager = new RepositoryCloneManager(reposDir, {
+			afterEnsureInspect: () => {
+				reached();
+				return new Promise<void>((r) => {
+					release = r;
+				});
+			},
+		});
+		const payload = { repository_url: url, repository_name: "alpha" };
+		const ensure = handleRepository(
+			{ ...payload, clone_mode: "ensure" },
+			cyrusHome,
+			{ manager },
+		);
+		await inspected;
+		const del = await handleRepositoryDelete(
+			{ repository_name: "alpha", linear_team_key: "" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(data(del).cancelled_clone).toBe(false);
+		release();
+		expect(await ensure).toMatchObject({
+			success: false,
+			error: "clone_cancelled",
+			httpStatus: 409,
+		});
+		expect(manager.activeCount).toBe(0);
+		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
+		expect(ghCalls()).toHaveLength(0);
+	});
+});
+
+describe("checkout completeness", () => {
+	async function cloneAlpha() {
+		const url = makeRemote("alpha", true);
+		const payload = { repository_url: url, repository_name: "alpha" };
+		await handleRepository(payload, cyrusHome, { manager });
+		return { url, payload, dest: join(reposDir, "alpha") };
+	}
+
+	async function statusOf(payload: object) {
+		// Fresh manager: judge only what is on disk.
+		return handleRepositoryStatus(payload as any, cyrusHome, {
+			manager: new RepositoryCloneManager(reposDir),
+		});
+	}
+
+	it("an edited, valid checkout stays verified", async () => {
+		const { payload, dest } = await cloneAlpha();
+		writeFileSync(join(dest, "README.md"), "edited\n");
+		writeFileSync(join(dest, "untracked.txt"), "x");
+		git(dest, "checkout", "-q", "-b", "feature");
+		git(dest, "commit", "-q", "-am", "edit");
+		expect(data(await statusOf(payload)).action).toBe("verified");
+	});
+
+	it("a missing index is not complete, even with the marker", async () => {
+		const { payload, dest } = await cloneAlpha();
+		rmSync(join(dest, ".git", "index"));
+		expect(await statusOf(payload)).toMatchObject({
+			error: "destination_conflict",
+		});
+	});
+
+	it("a corrupt index is not complete", async () => {
+		const { payload, dest } = await cloneAlpha();
+		writeFileSync(join(dest, ".git", "index"), "DIRCgarbage");
+		expect(await statusOf(payload)).toMatchObject({
+			error: "destination_conflict",
+		});
+	});
+
+	it("a missing HEAD is not complete", async () => {
+		const { payload, dest } = await cloneAlpha();
+		rmSync(join(dest, ".git", "HEAD"));
+		expect(await statusOf(payload)).toMatchObject({
+			error: "destination_conflict",
+		});
+	});
+
+	it("a dangling default branch with refs is not complete, even with the marker", async () => {
+		const { payload, dest } = await cloneAlpha();
+		git(dest, "symbolic-ref", "HEAD", "refs/heads/nope");
+		expect(git(dest, "config", "--get", "cyrus.clonecomplete")).toBe("true");
+		expect(await statusOf(payload)).toMatchObject({
+			error: "destination_conflict",
+		});
+	});
+
+	it("a remote whose HEAD names a missing branch fails verification", async () => {
+		savePushedToken();
+		const url = makeRemote("alpha", true);
+		git(url.replace("file://", ""), "symbolic-ref", "HEAD", "refs/heads/nope");
+		const res = await handleRepository(
+			{ repository_url: url, repository_name: "alpha" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(res).toMatchObject({ category: "clone_verification_failed" });
+		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
+		expect(stagingEntries()).toEqual([]);
+	});
+});
+
+describe("logs and read-only status", () => {
+	it("logs carry categories only: no names, URLs, paths or git output", async () => {
+		savePushedToken();
+		const lines: string[] = [];
+		const capture = (...args: unknown[]) => {
+			lines.push(args.map(String).join(" "));
+		};
+		const spies = (["log", "warn", "error"] as const).map((m) =>
+			vi.spyOn(console, m).mockImplementation(capture),
+		);
+		try {
+			const url = makeRemote("secretrepo", true);
+			await handleRepository(
+				{ repository_url: url, repository_name: "secretrepo" },
+				cyrusHome,
+				{ manager },
+			);
+			await handleRepository(
+				{
+					repository_url: `file://${join(root, "missing-secret.git")}`,
+					repository_name: "secretmissing",
+				},
+				cyrusHome,
+				{ manager },
+			);
+		} finally {
+			for (const spy of spies) spy.mockRestore();
+		}
+		expect(lines.length).toBeGreaterThanOrEqual(2);
+		for (const line of lines) {
+			expect(line).toMatch(/^\[RepositoryClone\] job [0-9a-f]{8}: [a-z_]+$/);
+		}
+	});
+
+	it("status never changes the filesystem", async () => {
+		const url = makeRemote("alpha", true);
+		const dest = join(reposDir, "alpha");
+		mkdirSync(dest, { recursive: true });
+		git(dest, "init", "-q");
+		git(dest, "remote", "add", "origin", url);
+		const snapshot = () =>
+			execFileSync("find", [cyrusHome, "-print"], { encoding: "utf8" });
+		const before = snapshot();
+		const payload = { repository_url: url, repository_name: "alpha" };
+		expect(
+			data(await handleRepositoryStatus(payload, cyrusHome, { manager })),
+		).toMatchObject({ action: "missing", reason: "incomplete" });
+		expect(snapshot()).toBe(before);
 	});
 });
