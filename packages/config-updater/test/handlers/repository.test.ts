@@ -1,140 +1,671 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitHubTokenStore } from "cyrus-core";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handleRepository } from "../../src/handlers/repository.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	handleRepository,
+	handleRepositoryDelete,
+	handleRepositoryStatus,
+} from "../../src/handlers/repository.js";
+import {
+	buildCloneEnv,
+	CLONE_STAGING_DIRNAME,
+	normalizeRepoUrl,
+	RepositoryCloneManager,
+	repoUrlsMatch,
+} from "../../src/handlers/repositoryClone.js";
+import type { ApiResponse } from "../../src/types.js";
 
-// Mock child_process.exec; the promisified wrapper invokes it as
-// exec(cmd, callback). Each call records the command and fakes a successful
-// clone by creating <repoPath>/.git (repoPath is the second quoted arg).
-const executedCommands: string[] = [];
-vi.mock("node:child_process", () => ({
-	exec: vi.fn(
-		(
-			cmd: string,
-			callback: (
-				err: Error | null,
-				result: { stdout: string; stderr: string },
-			) => void,
-		) => {
-			executedCommands.push(cmd);
-			const quoted = [...cmd.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-			const repoPath = quoted[1];
-			if (repoPath) {
-				mkdirSync(join(repoPath, ".git"), { recursive: true });
-			}
-			callback(null, { stdout: "", stderr: "" });
+// Real git against local bare repositories. `gh` is replaced by a shim on
+// PATH that records its arguments and performs a real `git clone`, optionally
+// after sleeping (to exercise pending / timeout / cancellation paths).
+
+const GIT_ID = [
+	"-c",
+	"user.name=Test",
+	"-c",
+	"user.email=test@example.invalid",
+	"-c",
+	"commit.gpgsign=false",
+	"-c",
+	"init.defaultBranch=main",
+];
+
+function git(cwd: string, ...args: string[]): string {
+	return execFileSync("git", [...GIT_ID, ...args], {
+		cwd,
+		encoding: "utf8",
+		env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+	}).trim();
+}
+
+let root: string;
+let cyrusHome: string;
+let reposDir: string;
+let shimLog: string;
+let manager: RepositoryCloneManager;
+const savedEnv: Record<string, string | undefined> = {};
+
+function makeRemote(name: string, withCommit: boolean): string {
+	const bare = join(root, "remotes", `${name}.git`);
+	mkdirSync(bare, { recursive: true });
+	git(bare, "init", "--bare", "-q");
+	if (withCommit) {
+		const work = join(root, "work", name);
+		mkdirSync(work, { recursive: true });
+		git(work, "init", "-q");
+		writeFileSync(join(work, "README.md"), `# ${name}\n`);
+		git(work, "add", "README.md");
+		git(work, "commit", "-q", "-m", "init");
+		git(work, "push", "-q", bare, "HEAD:refs/heads/main");
+	}
+	return `file://${bare}`;
+}
+
+function installGhShim(dir: string) {
+	mkdirSync(dir, { recursive: true });
+	const shim = join(dir, "gh");
+	writeFileSync(
+		shim,
+		`#!/bin/sh
+echo "$*" >> "${shimLog}"
+if [ -n "$GH_SHIM_SLEEP" ]; then sleep "$GH_SHIM_SLEEP"; fi
+[ "$1" = "repo" ] && [ "$2" = "clone" ] || exit 64
+exec git clone -q -- "$3" "$4"
+`,
+	);
+	chmodSync(shim, 0o755);
+}
+
+function ghCalls(): string[] {
+	return existsSync(shimLog)
+		? readFileSync(shimLog, "utf8").trim().split("\n").filter(Boolean)
+		: [];
+}
+
+function savePushedToken() {
+	new GitHubTokenStore(cyrusHome).save([
+		{
+			installationId: "111",
+			organization: "OrgOne",
+			accountType: "Organization",
+			token: "ghs_synthetic_fixture",
+			expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
 		},
-	),
-}));
+	]);
+}
 
-describe("handleRepository clone auth selection (CYHOST-913)", () => {
-	let cyrusHome: string;
+function data(response: ApiResponse): any {
+	expect(response.success).toBe(true);
+	return response.success ? response.data : undefined;
+}
 
-	beforeEach(() => {
-		cyrusHome = mkdtempSync(join(tmpdir(), "cyrus-repo-handler-"));
-		executedCommands.length = 0;
-	});
+async function waitForSettled(
+	payload: { repository_url: string; repository_name: string },
+	timeoutMs = 20_000,
+): Promise<ApiResponse> {
+	const deadline = Date.now() + timeoutMs;
+	for (;;) {
+		const res = await handleRepositoryStatus(payload, cyrusHome, { manager });
+		if (!(res.success && res.data?.action === "pending")) return res;
+		if (Date.now() > deadline) throw new Error("clone did not settle");
+		await new Promise((r) => setTimeout(r, 50));
+	}
+}
 
-	afterEach(() => {
-		rmSync(cyrusHome, { recursive: true, force: true });
-	});
+function stagingEntries(name: string): string[] {
+	const dir = join(reposDir, CLONE_STAGING_DIRNAME, name);
+	return existsSync(dir) ? readdirSync(dir) : [];
+}
 
-	it("uses plain git clone when pushed tokens cover the repo's org", async () => {
-		new GitHubTokenStore(cyrusHome).save([
-			{
-				installationId: "111",
-				organization: "OrgOne",
-				accountType: "Organization",
-				token: "ghs_org_one",
-				expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-			},
-		]);
+beforeEach(() => {
+	root = realpathSync(mkdtempSync(join(tmpdir(), "cyrus-clone-")));
+	cyrusHome = join(root, "home");
+	reposDir = join(cyrusHome, "repos");
+	mkdirSync(cyrusHome, { recursive: true });
+	shimLog = join(root, "gh-calls.log");
+	installGhShim(join(root, "bin"));
+	for (const key of ["PATH", "CYRUS_REPOS_DIR", "GH_SHIM_SLEEP"]) {
+		savedEnv[key] = process.env[key];
+	}
+	delete process.env.CYRUS_REPOS_DIR;
+	delete process.env.GH_SHIM_SLEEP;
+	process.env.PATH = `${join(root, "bin")}:${process.env.PATH}`;
+	manager = new RepositoryCloneManager(reposDir);
+});
 
-		const response = await handleRepository(
-			{
-				repository_url: "https://github.com/OrgOne/repo-a.git",
-				repository_name: "repo-a",
-			},
+afterEach(() => {
+	for (const [key, value] of Object.entries(savedEnv)) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+	rmSync(root, { recursive: true, force: true });
+});
+
+describe("clone protocol: status", () => {
+	it("reports missing without creating anything", async () => {
+		const url = makeRemote("alpha", true);
+		const res = await handleRepositoryStatus(
+			{ repository_url: url, repository_name: "alpha", clone_mode: "ensure" },
 			cyrusHome,
+			{ manager },
 		);
-
-		expect(response.success).toBe(true);
-		expect(executedCommands).toHaveLength(1);
-		expect(executedCommands[0]).toMatch(/^git clone /);
+		expect(data(res)).toMatchObject({
+			action: "missing",
+			reason: "absent",
+			clone_protocol: 1,
+		});
+		expect(existsSync(reposDir)).toBe(false);
+		expect(ghCalls()).toHaveLength(0);
 	});
 
-	it("uses git clone via single-token fallback for an unmatched org", async () => {
-		new GitHubTokenStore(cyrusHome).save([
-			{
-				installationId: "111",
-				organization: "OrgOne",
-				accountType: "Organization",
-				token: "ghs_org_one",
-				expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-			},
-		]);
-
-		const response = await handleRepository(
-			{ repository_url: "https://github.com/SomeoneElse/repo-b.git" },
+	it("clone_mode status on the main route is read-only too", async () => {
+		const url = makeRemote("alpha", true);
+		const res = await handleRepository(
+			{ repository_url: url, repository_name: "alpha", clone_mode: "status" },
 			cyrusHome,
+			{ manager },
 		);
+		expect(data(res).action).toBe("missing");
+		expect(existsSync(reposDir)).toBe(false);
+	});
+});
 
-		expect(response.success).toBe(true);
-		expect(executedCommands[0]).toMatch(/^git clone /);
+describe("clone protocol: ensure", () => {
+	it("returns pending promptly, then publishes a complete checkout atomically", async () => {
+		const url = makeRemote("alpha", true);
+		process.env.GH_SHIM_SLEEP = "1";
+		const payload = { repository_url: url, repository_name: "alpha" };
+
+		const t0 = Date.now();
+		const res = await handleRepository(
+			{ ...payload, clone_mode: "ensure" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(Date.now() - t0).toBeLessThan(900);
+		expect(data(res)).toMatchObject({ action: "pending", clone_protocol: 1 });
+		expect(data(res).started_at).toBeTypeOf("string");
+		// The destination is not written in place while cloning.
+		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
+
+		const settled = await waitForSettled(payload);
+		expect(data(settled)).toMatchObject({
+			action: "cloned",
+			path: join(reposDir, "alpha"),
+		});
+		const dest = join(reposDir, "alpha");
+		expect(readFileSync(join(dest, "README.md"), "utf8")).toBe("# alpha\n");
+		expect(git(dest, "config", "--get", "remote.origin.url")).toBe(url);
+		expect(stagingEntries("alpha")).toEqual([]);
+		expect(ghCalls()).toHaveLength(1);
+
+		// Ensure on a complete checkout does not clone again.
+		const again = await handleRepository(
+			{ ...payload, clone_mode: "ensure" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(data(again).action).toBe("cloned");
+		const fresh = new RepositoryCloneManager(reposDir);
+		const afterRestart = await handleRepositoryStatus(payload, cyrusHome, {
+			manager: fresh,
+		});
+		expect(data(afterRestart).action).toBe("verified");
+		expect(ghCalls()).toHaveLength(1);
 	});
 
-	it("falls back to gh repo clone when no pushed tokens exist (self-host)", async () => {
-		const response = await handleRepository(
-			{
-				repository_url: "https://github.com/OrgOne/repo-a.git",
-				repository_name: "repo-a",
-			},
-			cyrusHome,
+	it("joins concurrent ensures into a single clone", async () => {
+		const url = makeRemote("alpha", true);
+		process.env.GH_SHIM_SLEEP = "1";
+		const payload = {
+			repository_url: url,
+			repository_name: "alpha",
+			clone_mode: "ensure" as const,
+		};
+		const results = await Promise.all(
+			Array.from({ length: 5 }, () =>
+				handleRepository(payload, cyrusHome, { manager }),
+			),
 		);
-
-		expect(response.success).toBe(true);
-		expect(executedCommands).toHaveLength(1);
-		expect(executedCommands[0]).toMatch(/^gh repo clone /);
+		for (const r of results) expect(data(r).action).toBe("pending");
+		expect(manager.activeCount).toBe(1);
+		expect(data(await waitForSettled(payload)).action).toBe("cloned");
+		expect(ghCalls()).toHaveLength(1);
 	});
 
-	it("treats expired pushed tokens as absent and uses gh repo clone", async () => {
-		new GitHubTokenStore(cyrusHome).save([
-			{
-				installationId: "111",
-				organization: "OrgOne",
-				accountType: "Organization",
-				token: "ghs_expired",
-				expiresAt: new Date(Date.now() - 60 * 1000).toISOString(),
-			},
-		]);
-
-		const response = await handleRepository(
-			{ repository_url: "https://github.com/OrgOne/repo-a.git" },
+	it("rejects a concurrent ensure for the same name but a different repository", async () => {
+		const url = makeRemote("alpha", true);
+		const other = makeRemote("beta", true);
+		process.env.GH_SHIM_SLEEP = "1";
+		await handleRepository(
+			{ repository_url: url, repository_name: "alpha", clone_mode: "ensure" },
 			cyrusHome,
+			{ manager },
 		);
-
-		expect(response.success).toBe(true);
-		expect(executedCommands[0]).toMatch(/^gh repo clone /);
+		const res = await handleRepository(
+			{ repository_url: other, repository_name: "alpha", clone_mode: "ensure" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(res).toMatchObject({
+			success: false,
+			error: "destination_conflict",
+			httpStatus: 409,
+		});
+		await waitForSettled({ repository_url: url, repository_name: "alpha" });
 	});
 
-	it("verifies an existing repository without cloning", async () => {
-		const reposDir = join(cyrusHome, "repos");
-		mkdirSync(join(reposDir, "repo-a", ".git"), { recursive: true });
+	it("clones a legitimately empty repository and validates it", async () => {
+		const url = makeRemote("empty", false);
+		const payload = { repository_url: url, repository_name: "empty" };
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		expect(data(await waitForSettled(payload)).action).toBe("cloned");
+		const fresh = new RepositoryCloneManager(reposDir);
+		expect(
+			data(await handleRepositoryStatus(payload, cyrusHome, { manager: fresh }))
+				.action,
+		).toBe("verified");
+	});
 
-		const response = await handleRepository(
-			{
-				repository_url: "https://github.com/OrgOne/repo-a.git",
-				repository_name: "repo-a",
-			},
-			cyrusHome,
+	it("uses plain git clone (credential helper path) when pushed tokens exist", async () => {
+		savePushedToken();
+		const url = makeRemote("alpha", true);
+		const payload = { repository_url: url, repository_name: "alpha" };
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		expect(data(await waitForSettled(payload)).action).toBe("cloned");
+		expect(ghCalls()).toHaveLength(0);
+	});
+
+	it("uses gh repo clone without pushed tokens (self-host)", async () => {
+		const url = makeRemote("alpha", true);
+		const payload = { repository_url: url, repository_name: "alpha" };
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		await waitForSettled(payload);
+		expect(ghCalls()[0]).toMatch(
+			/^repo clone file:\/\/.+alpha\.git .+\/clone-/,
 		);
+	});
+});
 
-		expect(response.success).toBe(true);
-		if (response.success) {
-			expect(response.data?.action).toBe("verified");
+describe("clone protocol: failures", () => {
+	it("reports an unavailable repository explicitly and leaves nothing behind", async () => {
+		savePushedToken();
+		const url = `file://${join(root, "remotes", "nope.git")}`;
+		const payload = { repository_url: url, repository_name: "nope" };
+		const res = await handleRepository(
+			{ ...payload, clone_mode: "ensure" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(data(res).action).toBe("pending");
+		const settled = await waitForSettled(payload);
+		expect(settled).toMatchObject({
+			success: false,
+			error: "repository_unavailable",
+			httpStatus: 422,
+		});
+		// The failure is sticky for status: never silently "missing".
+		expect(
+			(await handleRepositoryStatus(payload, cyrusHome, { manager })).success,
+		).toBe(false);
+		expect(existsSync(join(reposDir, "nope"))).toBe(false);
+		expect(stagingEntries("nope")).toEqual([]);
+	});
+
+	it("bounds a hung clone with a deadline and kills it", async () => {
+		const url = makeRemote("alpha", true);
+		process.env.GH_SHIM_SLEEP = "30";
+		const bounded = new RepositoryCloneManager(reposDir, {
+			timeoutMs: 400,
+			killGraceMs: 200,
+		});
+		manager = bounded;
+		const payload = { repository_url: url, repository_name: "alpha" };
+		const t0 = Date.now();
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		const settled = await waitForSettled(payload);
+		expect(Date.now() - t0).toBeLessThan(5000);
+		expect(settled).toMatchObject({ success: false, error: "clone_timeout" });
+		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
+		expect(stagingEntries("alpha")).toEqual([]);
+	});
+
+	it("rejects traversal and option-like inputs", async () => {
+		const url = makeRemote("alpha", true);
+		for (const repository_name of ["..", "../escape", ".hidden", "a/b"]) {
+			const res = await handleRepository(
+				{ repository_url: url, repository_name, clone_mode: "ensure" },
+				cyrusHome,
+				{ manager },
+			);
+			expect(res).toMatchObject({
+				error: "invalid_repository_name",
+				httpStatus: 400,
+			});
 		}
-		expect(executedCommands).toHaveLength(0);
+		for (const repository_url of [
+			"--upload-pack=touch /tmp/x",
+			"",
+			"ext::sh -c x",
+		]) {
+			const res = await handleRepository(
+				{ repository_url, repository_name: "x", clone_mode: "ensure" },
+				cyrusHome,
+				{ manager },
+			);
+			expect(res).toMatchObject({ error: "invalid_repository_url" });
+		}
+		const badMode = await handleRepository(
+			{ repository_url: url, repository_name: "x", clone_mode: "now" as any },
+			cyrusHome,
+			{ manager },
+		);
+		expect(badMode).toMatchObject({
+			error: "invalid_clone_mode",
+			httpStatus: 400,
+		});
+		expect(ghCalls()).toHaveLength(0);
+	});
+});
+
+describe("destination protection and partial directories", () => {
+	it("never touches a non-git directory", async () => {
+		const url = makeRemote("alpha", true);
+		const dest = join(reposDir, "alpha");
+		mkdirSync(dest, { recursive: true });
+		writeFileSync(join(dest, "notes.txt"), "user data");
+		const payload = { repository_url: url, repository_name: "alpha" };
+		for (const res of [
+			await handleRepositoryStatus(payload, cyrusHome, { manager }),
+			await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+				manager,
+			}),
+		]) {
+			expect(res).toMatchObject({
+				success: false,
+				error: "destination_conflict",
+				httpStatus: 409,
+			});
+		}
+		expect(readdirSync(dest)).toEqual(["notes.txt"]);
+		expect(ghCalls()).toHaveLength(0);
+	});
+
+	it("never touches a checkout of a different repository", async () => {
+		const url = makeRemote("alpha", true);
+		const other = makeRemote("beta", true);
+		git(
+			reposDir.replace(/repos$/, ""),
+			"clone",
+			"-q",
+			other,
+			join(reposDir, "alpha"),
+		);
+		const res = await handleRepository(
+			{ repository_url: url, repository_name: "alpha", clone_mode: "ensure" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(res).toMatchObject({ error: "destination_conflict" });
+		expect(
+			git(join(reposDir, "alpha"), "config", "--get", "remote.origin.url"),
+		).toBe(other);
+	});
+
+	it("reports uncertain partial checkouts as conflicts instead of moving them", async () => {
+		const url = makeRemote("alpha", true);
+		const dest = join(reposDir, "alpha");
+		mkdirSync(dest, { recursive: true });
+		git(dest, "init", "-q");
+		git(dest, "remote", "add", "origin", url);
+		writeFileSync(join(dest, "work-in-progress.txt"), "maybe user work");
+		const res = await handleRepository(
+			{ repository_url: url, repository_name: "alpha", clone_mode: "ensure" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(res).toMatchObject({ error: "destination_conflict" });
+		expect(existsSync(join(dest, "work-in-progress.txt"))).toBe(true);
+	});
+
+	it("sets aside an interrupted-clone residue (only .git, no refs) and re-clones", async () => {
+		const url = makeRemote("alpha", true);
+		const dest = join(reposDir, "alpha");
+		mkdirSync(dest, { recursive: true });
+		git(dest, "init", "-q");
+		git(dest, "remote", "add", "origin", url);
+		const payload = { repository_url: url, repository_name: "alpha" };
+
+		// A legacy runtime would have called this "verified".
+		expect(
+			data(await handleRepositoryStatus(payload, cyrusHome, { manager })),
+		).toMatchObject({ action: "missing", reason: "incomplete" });
+
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		expect(data(await waitForSettled(payload)).action).toBe("cloned");
+		expect(readFileSync(join(dest, "README.md"), "utf8")).toBe("# alpha\n");
+		const kept = stagingEntries("alpha");
+		expect(kept).toHaveLength(1);
+		expect(kept[0]).toMatch(/^incomplete-/);
+	});
+
+	it("replaces an empty destination directory", async () => {
+		const url = makeRemote("alpha", true);
+		mkdirSync(join(reposDir, "alpha"), { recursive: true });
+		const payload = { repository_url: url, repository_name: "alpha" };
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		expect(data(await waitForSettled(payload)).action).toBe("cloned");
+	});
+
+	it("discards staging leftovers from a previous process on the next ensure", async () => {
+		const url = makeRemote("alpha", true);
+		const leftover = join(
+			reposDir,
+			CLONE_STAGING_DIRNAME,
+			"alpha",
+			"clone-1-dead",
+		);
+		mkdirSync(join(leftover, ".git"), { recursive: true });
+		const payload = { repository_url: url, repository_name: "alpha" };
+		// A restart forgets in-memory state: status reports missing, not pending.
+		expect(
+			data(await handleRepositoryStatus(payload, cyrusHome, { manager }))
+				.action,
+		).toBe("missing");
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		expect(data(await waitForSettled(payload)).action).toBe("cloned");
+		expect(stagingEntries("alpha")).toEqual([]);
+	});
+});
+
+describe("cancellation and deletion races", () => {
+	it("delete during a running clone stops it and nothing is published", async () => {
+		const url = makeRemote("alpha", true);
+		process.env.GH_SHIM_SLEEP = "30";
+		const payload = { repository_url: url, repository_name: "alpha" };
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		await new Promise((r) => setTimeout(r, 200));
+
+		const t0 = Date.now();
+		const del = await handleRepositoryDelete(
+			{ repository_name: "alpha", linear_team_key: "" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(Date.now() - t0).toBeLessThan(5000);
+		expect(data(del)).toMatchObject({ cancelled_clone: true });
+		expect(manager.activeCount).toBe(0);
+		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
+		expect(existsSync(join(reposDir, CLONE_STAGING_DIRNAME, "alpha"))).toBe(
+			false,
+		);
+		expect(
+			data(await handleRepositoryStatus(payload, cyrusHome, { manager }))
+				.action,
+		).toBe("missing");
+	});
+
+	it("delete after git finished but before publication still wins", async () => {
+		const url = makeRemote("alpha", true);
+		let release!: () => void;
+		let reached!: () => void;
+		const atPublish = new Promise<void>((r) => {
+			reached = r;
+		});
+		manager = new RepositoryCloneManager(reposDir, {
+			beforePublish: () => {
+				reached();
+				return new Promise<void>((r) => {
+					release = r;
+				});
+			},
+		});
+		const payload = { repository_url: url, repository_name: "alpha" };
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		await atPublish;
+		const del = handleRepositoryDelete(
+			{ repository_name: "alpha", linear_team_key: "" },
+			cyrusHome,
+			{ manager },
+		);
+		await new Promise((r) => setTimeout(r, 50));
+		release();
+		await del;
+		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
+		expect(existsSync(join(reposDir, CLONE_STAGING_DIRNAME, "alpha"))).toBe(
+			false,
+		);
+	});
+
+	it("delete rejects traversal names", async () => {
+		const res = await handleRepositoryDelete(
+			{ repository_name: "..", linear_team_key: "" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(res.success).toBe(false);
+		expect(existsSync(cyrusHome)).toBe(true);
+	});
+});
+
+describe("legacy (no clone_mode) stays synchronous", () => {
+	it("clones and returns cloned in one call, then verified", async () => {
+		const url = makeRemote("alpha", true);
+		const payload = { repository_url: url, repository_name: "alpha" };
+		const res = await handleRepository(payload, cyrusHome, { manager });
+		expect(data(res)).toMatchObject({
+			action: "cloned",
+			path: join(reposDir, "alpha"),
+		});
+		expect(data(res).clone_protocol).toBeUndefined();
+		expect(existsSync(join(reposDir, "alpha", "README.md"))).toBe(true);
+		const again = await handleRepository(payload, cyrusHome, { manager });
+		expect(data(again).action).toBe("verified");
+	});
+
+	it("joins an in-flight async clone instead of starting another", async () => {
+		const url = makeRemote("alpha", true);
+		process.env.GH_SHIM_SLEEP = "1";
+		const payload = { repository_url: url, repository_name: "alpha" };
+		await handleRepository({ ...payload, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		const res = await handleRepository(payload, cyrusHome, { manager });
+		expect(data(res).action).toBe("cloned");
+		expect(ghCalls()).toHaveLength(1);
+	});
+
+	it("keeps the legacy error shape on failure", async () => {
+		savePushedToken();
+		const res = await handleRepository(
+			{
+				repository_url: `file://${join(root, "missing.git")}`,
+				repository_name: "missing",
+			},
+			cyrusHome,
+			{ manager },
+		);
+		expect(res).toMatchObject({
+			success: false,
+			error: "Failed to clone repository",
+			category: "repository_unavailable",
+		});
+		expect((res as any).httpStatus).toBeUndefined();
+	});
+
+	it("derives the name from the URL when repository_name is omitted", async () => {
+		const url = makeRemote("alpha", true);
+		const res = await handleRepository(
+			{ repository_url: url } as any,
+			cyrusHome,
+			{ manager },
+		);
+		expect(data(res)).toMatchObject({ action: "cloned", name: "alpha" });
+	});
+});
+
+describe("url helpers", () => {
+	it("matches equivalent https/ssh/credentialed forms of one repository", () => {
+		const a = normalizeRepoUrl("https://github.com/Org/Repo.git");
+		for (const b of [
+			"https://github.com/org/repo",
+			"https://x-access-token:ghs_x@github.com/org/repo.git",
+			"git@github.com:org/repo.git",
+			"ssh://git@github.com/org/repo",
+			"git@github-work:org/repo.git",
+		]) {
+			expect(repoUrlsMatch(a, normalizeRepoUrl(b))).toBe(true);
+		}
+		expect(
+			repoUrlsMatch(a, normalizeRepoUrl("https://github.com/org/other.git")),
+		).toBe(false);
+		expect(
+			repoUrlsMatch(a, normalizeRepoUrl("https://gitlab.com/org/repo.git")),
+		).toBe(false);
+	});
+
+	it("appends stall limits without dropping scoped credential helper entries", () => {
+		const env = buildCloneEnv({
+			GIT_CONFIG_COUNT: "2",
+			GIT_CONFIG_KEY_0: "credential.https://github.com.helper",
+			GIT_CONFIG_VALUE_0: "",
+			GIT_CONFIG_KEY_1: "credential.https://github.com.helper",
+			GIT_CONFIG_VALUE_1: "!cyrus __git-credential",
+		});
+		expect(env.GIT_CONFIG_COUNT).toBe("4");
+		expect(env.GIT_CONFIG_VALUE_1).toBe("!cyrus __git-credential");
+		expect(env.GIT_CONFIG_KEY_2).toBe("http.lowSpeedLimit");
+		expect(env.GIT_TERMINAL_PROMPT).toBe("0");
 	});
 });

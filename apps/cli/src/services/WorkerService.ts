@@ -127,7 +127,7 @@ export class WorkerService {
 			"   Routes: /api/update/cyrus-config, /api/update/cyrus-env,",
 		);
 		this.logger.info(
-			"           /api/update/repository, /api/update/test-mcp, /api/update/configure-mcp",
+			"           /api/update/repository(/status), /api/update/test-mcp, /api/update/configure-mcp",
 		);
 
 		this.registerWebhookTransports(this.setupWaitingServer);

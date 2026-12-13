@@ -10,6 +10,15 @@ export interface RepositoryPayload {
 	repository_name: string; // Repository name (required)
 	githubUrl?: string; // GitHub repository URL (e.g., "https://github.com/org/repo") - used for Linear select signal
 	gitlabUrl?: string; // GitLab repository URL (e.g., "https://gitlab.com/group/project") - used for Linear select signal
+	/**
+	 * Clone protocol mode (clone protocol v1):
+	 * - "ensure": start or join a background clone and return immediately
+	 * - "status": read-only check
+	 * - omitted: legacy synchronous clone/verify
+	 * Legacy runtimes ignore this field, so callers must first probe
+	 * `POST /api/update/repository/status` (404/405 = legacy runtime).
+	 */
+	clone_mode?: "ensure" | "status";
 }
 
 /**
@@ -132,6 +141,10 @@ export interface ErrorResponse {
 	success: false;
 	error: string;
 	details?: string;
+	/** Stable machine-readable error category (clone protocol). */
+	category?: string;
+	/** HTTP status to reply with (default 400). Never sent in the body. */
+	httpStatus?: number;
 }
 
 /**
