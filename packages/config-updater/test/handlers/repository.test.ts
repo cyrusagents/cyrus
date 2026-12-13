@@ -82,6 +82,10 @@ function installGhShim(dir: string) {
 		shim,
 		`#!/bin/sh
 echo "$*" >> "${shimLog}"
+if [ "$GH_SHIM_SLEEP" = "orphan" ]; then
+ (trap '' TERM; exec sleep 12) >&2 &
+ wait
+fi
 if [ -n "$GH_SHIM_SLEEP" ]; then sleep "$GH_SHIM_SLEEP"; fi
 [ "$1" = "repo" ] && [ "$2" = "clone" ] || exit 64
 exec git clone -q -- "$3" "$4"
@@ -333,9 +337,32 @@ describe("clone protocol: failures", () => {
 		expect(stagingEntries()).toEqual([]);
 	});
 
-	it("bounds a hung clone with a deadline and kills it", async () => {
+	it("does not join or cancel a different destination spelling", async () => {
+		const repository_url = makeRemote("alpha", true);
+		process.env.GH_SHIM_SLEEP = "0.3";
+		const first = { repository_url, repository_name: "Alpha" };
+		const other = { repository_url, repository_name: "alpha" };
+		await handleRepository({ ...first, clone_mode: "ensure" }, cyrusHome, {
+			manager,
+		});
+		expect(
+			(await handleRepository(other, cyrusHome, { manager })).category,
+		).toBe("destination_conflict");
+		expect(
+			(await handleRepositoryStatus(other, cyrusHome, { manager })).error,
+		).toBe("destination_conflict");
+		expect(
+			(await handleRepositoryDelete(other, cyrusHome, { manager })).success,
+		).toBe(false);
+		expect((await waitForSettled(first)).success).toBe(true);
+		expect(ghCalls()).toHaveLength(1);
+	});
+	it.each([
+		"30",
+		"orphan",
+	])("bounds a hung clone and its descendants (%s)", async (mode) => {
 		const url = makeRemote("alpha", true);
-		process.env.GH_SHIM_SLEEP = "30";
+		process.env.GH_SHIM_SLEEP = mode;
 		const bounded = new RepositoryCloneManager(reposDir, {
 			timeoutMs: 400,
 			killGraceMs: 200,

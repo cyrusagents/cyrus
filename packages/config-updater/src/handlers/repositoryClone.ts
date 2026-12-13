@@ -369,7 +369,7 @@ const activeChildren = new Set<ChildProcess>();
 let exitHookInstalled = false;
 
 function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
-	if (child.exitCode !== null || child.signalCode !== null) return;
+	// A descendant may keep stderr open after the group leader exits.
 	try {
 		if (process.platform !== "win32" && child.pid) {
 			process.kill(-child.pid, signal);
@@ -378,6 +378,7 @@ function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
 	} catch {
 		// fall through to killing the direct child
 	}
+	if (child.exitCode !== null || child.signalCode !== null) return;
 	try {
 		child.kill(signal);
 	} catch {
@@ -455,6 +456,7 @@ export interface RepositoryCloneManagerOptions {
 }
 
 interface CloneJob {
+	name: string;
 	id: string;
 	normalized: NormalizedRepoUrl;
 	startedAt: Date;
@@ -490,7 +492,8 @@ export class RepositoryCloneManager {
 		return this.jobs.size;
 	}
 
-	// Case-insensitive filesystems map `Repo` and `repo` to one directory.
+	// Only fold the lock key. Reject a different spelling while busy, since
+	// case-sensitive filesystems have distinct destinations and case-insensitive ones map `Repo` and `repo` to one directory.
 	private key(name: string): string {
 		return name.toLowerCase();
 	}
@@ -512,7 +515,8 @@ export class RepositoryCloneManager {
 		const key = this.key(req.name);
 		const job = this.jobs.get(key);
 		if (job) {
-			return repoUrlsMatch(job.normalized, req.normalized)
+			return job.name === req.name &&
+				repoUrlsMatch(job.normalized, req.normalized)
 				? this.pending(job)
 				: { ok: false, category: "destination_conflict" };
 		}
@@ -521,10 +525,10 @@ export class RepositoryCloneManager {
 			req.normalized,
 		);
 		const raced = this.jobs.get(key);
-		if (raced && repoUrlsMatch(raced.normalized, req.normalized)) {
-			return this.pending(raced);
+		if (raced) {
+			return this.join(raced, req).result;
 		}
-		const record = this.finished.get(key);
+		const record = this.finished.get(req.name);
 		const sameRepo =
 			record !== undefined && repoUrlsMatch(record.normalized, req.normalized);
 		switch (state.kind) {
@@ -582,7 +586,7 @@ export class RepositoryCloneManager {
 			return { result: { ok: false, category: "destination_conflict" } };
 		}
 		// absent / empty_dir / incomplete: an explicit ensure is a new attempt.
-		this.finished.delete(key);
+		this.finished.delete(req.name);
 		const job = this.startJob(key, req);
 		return { result: this.pending(job), job: job.promise };
 	}
@@ -591,7 +595,8 @@ export class RepositoryCloneManager {
 		job: CloneJob,
 		req: CloneRequest,
 	): { result: CloneResult; job?: Promise<CloneResult> } {
-		return repoUrlsMatch(job.normalized, req.normalized)
+		return job.name === req.name &&
+			repoUrlsMatch(job.normalized, req.normalized)
 			? { result: this.pending(job), job: job.promise }
 			: { result: { ok: false, category: "destination_conflict" } };
 	}
@@ -601,12 +606,13 @@ export class RepositoryCloneManager {
 	 * cancelled and awaited so it can never publish after the deletion.
 	 * Always pair with endDelete().
 	 */
-	async beginDelete(name: string): Promise<boolean> {
+	async beginDelete(name: string): Promise<boolean | "busy"> {
 		const key = this.key(name);
+		const job = this.jobs.get(key);
+		if (this.deleting.has(key) || (job && job.name !== name)) return "busy";
 		this.deleting.add(key);
 		this.generations.set(key, this.generation(key) + 1);
-		this.finished.delete(key);
-		const job = this.jobs.get(key);
+		this.finished.delete(name);
 		if (!job) return false;
 		job.cancelled = true;
 		if (job.child) killTree(job.child, "SIGTERM");
@@ -618,7 +624,7 @@ export class RepositoryCloneManager {
 		const key = this.key(name);
 		this.deleting.delete(key);
 		this.generations.set(key, this.generation(key) + 1);
-		this.finished.delete(key);
+		this.finished.delete(name);
 	}
 
 	private timeoutMs(): number {
@@ -634,6 +640,7 @@ export class RepositoryCloneManager {
 
 	private startJob(key: string, req: CloneRequest): CloneJob {
 		const job: CloneJob = {
+			name: req.name,
 			id: randomBytes(4).toString("hex"),
 			normalized: req.normalized,
 			startedAt: new Date(),
@@ -647,7 +654,7 @@ export class RepositoryCloneManager {
 				log(job.id, result.ok ? result.action : result.category);
 				if (this.jobs.get(key) === job) this.jobs.delete(key);
 				if (!job.cancelled) {
-					this.finished.set(key, { normalized: req.normalized, result });
+					this.finished.set(req.name, { normalized: req.normalized, result });
 				}
 				return result;
 			});

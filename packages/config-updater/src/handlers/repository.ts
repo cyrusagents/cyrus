@@ -251,9 +251,10 @@ export async function handleRepositoryDelete(
 	const repoPath = join(reposDir, repoName);
 	const manager = options.manager ?? getRepositoryCloneManager(reposDir);
 
+	const cancelledClone = await manager.beginDelete(repoName);
+	if (cancelledClone === "busy")
+		return deleteError("Repository destination busy", "destination_conflict");
 	try {
-		const cancelledClone = await manager.beginDelete(repoName);
-
 		const repoState = realDirectory(repoPath);
 		if (repoState === null) {
 			return {
