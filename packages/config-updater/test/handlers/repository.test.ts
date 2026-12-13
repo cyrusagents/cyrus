@@ -702,6 +702,18 @@ describe("url helpers", () => {
 		).toBe(true);
 		expect(matches("file:///tmp/foo", "file:///tmp/foo.git")).toBe(false);
 	});
+	it("preserves SSH home-relative and absolute paths", () => {
+		const a = normalizeRepoUrl("git@host:org/repo.git");
+		expect(repoUrlsMatch(a, normalizeRepoUrl("git@host:/org/repo.git"))).toBe(
+			false,
+		);
+		expect(repoUrlsMatch(a, normalizeRepoUrl("alice@host:org/repo.git"))).toBe(
+			false,
+		);
+		expect(repoUrlsMatch(a, normalizeRepoUrl("git@host:org/repo.git"))).toBe(
+			true,
+		);
+	});
 	it("appends stall limits without dropping scoped credential helper entries", () => {
 		const env = buildCloneEnv({
 			GIT_CONFIG_COUNT: "2",
