@@ -159,17 +159,19 @@ function parseRepoUrl(url: string): NormalizedRepoUrl | null {
 		const parsed = new URL(url);
 		const scheme = parsed.protocol.replace(/:$/, "").toLowerCase();
 		if (!ALLOWED_SCHEMES.has(scheme)) return null;
+		// URL removes default HTTP(S) ports. Preserve all other service ports.
 		const isFile = scheme === "file";
-		const host = isFile
-			? ""
-			: parsed.hostname.toLowerCase().replace(/^www\./, "");
-		const path = cleanRepoPath(decodeURIComponent(parsed.pathname), !isFile);
+		const host = parsed.host.toLowerCase();
+		const decoded = decodeURIComponent(parsed.pathname);
+		const path = isFile
+			? decoded
+			: cleanRepoPath(decoded, host === "github.com");
 		return path && (isFile || host) ? { scheme, host, path } : null;
 	}
 	// scp-like syntax: [user@]host:path
 	const scp = url.match(/^(?:[^@/:]+@)?([^@/:]+):(.+)$/);
 	if (!scp?.[1] || !scp[2]) return null;
-	const path = cleanRepoPath(scp[2], true);
+	const path = cleanRepoPath(scp[2], scp[1].toLowerCase() === "github.com");
 	return path ? { scheme: "ssh", host: scp[1].toLowerCase(), path } : null;
 }
 
@@ -196,27 +198,22 @@ export function redactRepoUrl(raw: string): string {
 		const parsed = new URL(raw);
 		parsed.username = "";
 		parsed.password = "";
+		parsed.search = "";
+		parsed.hash = "";
 		return parsed.toString();
 	} catch {
 		return raw.replace(/\/\/[^/@]*@/, "//");
 	}
 }
 
-/**
- * Whether two clone URLs name the same repository. Hosts must match unless
- * one side is an SSH host alias (no dot, e.g. `github-work`), in which case
- * the repository path decides.
- */
+/** Unresolved SSH aliases cannot prove two origins are the same. */
 export function repoUrlsMatch(
 	a: NormalizedRepoUrl | null,
 	b: NormalizedRepoUrl | null,
 ): boolean {
 	if (!a || !b) return false;
 	if ((a.scheme === "file") !== (b.scheme === "file")) return false;
-	if (a.path !== b.path) return false;
-	if (a.host === b.host) return true;
-	const isAlias = (h: string) => h.length > 0 && !h.includes(".");
-	return isAlias(a.host) || isAlias(b.host);
+	return a.path === b.path && a.host === b.host;
 }
 
 // ---------------------------------------------------------------------------

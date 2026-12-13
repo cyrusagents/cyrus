@@ -665,7 +665,6 @@ describe("url helpers", () => {
 			"https://x-access-token:ghs_x@github.com/org/repo.git",
 			"git@github.com:org/repo.git",
 			"ssh://git@github.com/org/repo",
-			"git@github-work:org/repo.git",
 		]) {
 			expect(repoUrlsMatch(a, normalizeRepoUrl(b))).toBe(true);
 		}
@@ -677,6 +676,32 @@ describe("url helpers", () => {
 		).toBe(false);
 	});
 
+	it("keeps different services, paths and unverified aliases distinct", () => {
+		const matches = (a: string, b: string) =>
+			repoUrlsMatch(normalizeRepoUrl(a), normalizeRepoUrl(b));
+		expect(
+			matches(
+				"https://git.example.com:8443/org/repo.git",
+				"https://git.example.com:9443/org/repo.git",
+			),
+		).toBe(false);
+		expect(
+			matches("https://git:8443/org/repo", "https://git:9443/org/repo"),
+		).toBe(false);
+		expect(
+			matches(
+				"https://git.example.com/org/Repo",
+				"https://git.example.com/org/repo",
+			),
+		).toBe(false);
+		expect(
+			matches("https://github.com/org/repo", "git@github-work:org/repo.git"),
+		).toBe(false);
+		expect(
+			matches("https://github.com:443/org/repo", "git@github.com:org/repo.git"),
+		).toBe(true);
+		expect(matches("file:///tmp/foo", "file:///tmp/foo.git")).toBe(false);
+	});
 	it("appends stall limits without dropping scoped credential helper entries", () => {
 		const env = buildCloneEnv({
 			GIT_CONFIG_COUNT: "2",
