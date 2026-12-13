@@ -180,13 +180,9 @@ export async function handleRepository(
 		if (mode === "ensure") return protocolResponse(parsed, started.result);
 
 		// Legacy: wait for the clone to finish.
-		// Without a running job the checkout was already there: "verified", as
-		// legacy runtimes always reported for an existing repository.
-		const result: CloneResult = started.job
-			? await started.job
-			: started.result.ok
-				? { ok: true, action: "verified" }
-				: started.result;
+		const result = started.job ? await started.job : started.result;
+		if (result.ok && result.action !== "verified" && result.action !== "cloned")
+			return legacyError("clone_verification_failed");
 		if (!result.ok) return legacyError(result.category);
 		const response = protocolResponse(parsed, result);
 		if (response.success && response.data) {

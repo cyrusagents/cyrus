@@ -224,7 +224,7 @@ describe("clone protocol: ensure", () => {
 			cyrusHome,
 			{ manager },
 		);
-		expect(data(again).action).toBe("cloned");
+		expect(data(again).action).toBe("verified");
 		const fresh = new RepositoryCloneManager(reposDir);
 		const afterRestart = await handleRepositoryStatus(payload, cyrusHome, {
 			manager: fresh,
@@ -380,6 +380,25 @@ describe("clone protocol: failures", () => {
 		expect(stagingEntries()).toEqual([]);
 	});
 
+	it.each([
+		"permission denied creating directory",
+		"helper: not found",
+	])("keeps local failures distinct from GitHub access: %s", async (message) => {
+		const url = makeRemote("alpha", true);
+		writeFileSync(
+			join(root, "bin", "gh"),
+			`#!/bin/sh
+echo "${message}" >&2
+exit 1
+`,
+		);
+		const result = await handleRepository(
+			{ repository_url: url, repository_name: "alpha" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(result.category).toBe("clone_failed");
+	});
 	it("rejects traversal and option-like inputs", async () => {
 		const url = makeRemote("alpha", true);
 		for (const repository_name of ["..", "../escape", ".", "a/b"]) {

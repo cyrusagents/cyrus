@@ -10,7 +10,7 @@ import {
 	rmdirSync,
 	rmSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 
 /**
  * Reliable repository cloning for `/api/update/repository`.
@@ -321,7 +321,7 @@ export async function inspectCheckout(
 	}
 
 	const top = await gitOut(path, ["rev-parse", "--show-toplevel"]);
-	if (top === null || top !== realPath) return conflict;
+	if (!top || relative(realPath, top) !== "") return conflict;
 
 	const origin = await gitOut(path, ["config", "--get", "remote.origin.url"]);
 	if (origin === null || !repoUrlsMatch(normalizeRepoUrl(origin), expected)) {
@@ -427,7 +427,7 @@ export function buildCloneEnv(
 
 /** Map git/gh stderr to a category. The text itself is never logged or returned. */
 function categorizeCloneFailure(stderr: string): CloneErrorCategory {
-	return /authentication failed|could not read (username|password)|terminal prompts disabled|permission denied|repository not found|not found|access denied|returned error: 40[134]|does not appear to be a git repository|does not exist|could not find repository|http 40[134]/i.test(
+	return /authentication failed|could not read (username|password)|terminal prompts disabled|permission denied \(publickey|repository (?:'[^'\n]+' )?(?:not found|does not exist)|remote: .*access denied|returned error: 40[134]|does not appear to be a git repository|could not find repository|http 40[134]/i.test(
 		stderr,
 	)
 		? "repository_unavailable"
@@ -582,7 +582,10 @@ export class RepositoryCloneManager {
 		const raced = this.jobs.get(key);
 		if (raced) return this.join(raced, req);
 
-		if (state.kind === "complete") return { result: await this.status(req) };
+		// The inspection just verified this checkout. Don't yield after the
+		// generation check: deletion could invalidate a second status read.
+		if (state.kind === "complete")
+			return { result: { ok: true, action: "verified" } };
 		if (state.kind === "conflict") {
 			return { result: { ok: false, category: "destination_conflict" } };
 		}
