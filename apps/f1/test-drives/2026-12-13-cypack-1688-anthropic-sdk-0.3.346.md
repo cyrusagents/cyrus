@@ -1,9 +1,9 @@
-# CYPACK-1686: Claude Agent SDK 0.3.346 session lifecycle
+# CYPACK-1688: Claude Agent SDK 0.3.346 session lifecycle
 
-**Date**: 2026-12-12
+**Date**: 2026-12-13
 **Goal**: Verify that the bundled Claude Agent SDK 0.3.346 starts a Linear-style session, emits tool activity and a final response, and stops cleanly.
-**Tested source**: `c53ab2db` plus the uncommitted CYPACK-1686 dependency and provenance updates
-**Test repository**: `/private/tmp/f1-cypack-1686.mc2fFC/repo`
+**Tested source**: `a084bc4d` plus the uncommitted CYPACK-1688 report update
+**Test repository**: `/private/tmp/f1-cypack-1688.hfhd94/repo` (removed after the drive)
 
 ## Verification Results
 
@@ -16,7 +16,7 @@
 ### EdgeWorker and Claude runner
 
 - [x] Created the issue worktree from local `main`.
-- [x] Started Claude session `3d5f50f1-4c13-4e52-974a-44851719c6e2` through SDK 0.3.346.
+- [x] Started Claude session `e75e20b9-5de8-4972-9aa2-7d31d6d24a1d` through SDK 0.3.346.
 - [x] Delivered MCP configuration through the initialize channel.
 - [x] Claude read `src/rate-limiter.ts` and completed successfully without editing files.
 - [x] The session emitted a final `result` and `session_completed` event.
@@ -49,15 +49,15 @@ The authenticated installed-package receipt remains required before merge: insta
 ## Commands
 
 ```text
-./f1 init-test-repo --path /private/tmp/f1-cypack-1686.mc2fFC/repo
-CYRUS_PORT=3600 CYRUS_REPO_PATH=/private/tmp/f1-cypack-1686.mc2fFC/repo bun run apps/f1/server.ts
-CYRUS_PORT=3600 ./f1 ping
-CYRUS_PORT=3600 ./f1 status
-CYRUS_PORT=3600 ./f1 create-issue --title "Verify Claude SDK 0.3.346 session lifecycle" --description "Inspect src/rate-limiter.ts and reply with one sentence identifying which rate limiter algorithm is already implemented. Do not edit files."
-CYRUS_PORT=3600 ./f1 start-session --issue-id issue-1
-CYRUS_PORT=3600 ./f1 prompt-session --session-id session-1 --message "Use the configured test repository."
-CYRUS_PORT=3600 ./f1 view-session --session-id session-1
-CYRUS_PORT=3600 ./f1 stop-session --session-id session-1
+./f1 init-test-repo --path /private/tmp/f1-cypack-1688.hfhd94/repo
+CYRUS_PORT=3628 CYRUS_REPO_PATH=/private/tmp/f1-cypack-1688.hfhd94/repo bun run apps/f1/server.ts
+CYRUS_PORT=3628 ./f1 ping
+CYRUS_PORT=3628 ./f1 status
+CYRUS_PORT=3628 ./f1 create-issue --title "Verify Claude SDK 0.3.346 session lifecycle" --description "Inspect src/rate-limiter.ts and reply with one sentence identifying which rate limiter algorithm is already implemented. Do not edit files."
+CYRUS_PORT=3628 ./f1 start-session --issue-id issue-1
+CYRUS_PORT=3628 ./f1 prompt-session --session-id session-1 --message "Use the configured test repository."
+CYRUS_PORT=3628 ./f1 view-session --session-id session-1
+CYRUS_PORT=3628 ./f1 stop-session --session-id session-1
 ```
 
 ## Retrospective
