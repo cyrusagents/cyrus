@@ -4,6 +4,8 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+## [0.2.87] - 2026-12-13
+
 ### Added
 
 - Repository clone protocol v1 in `cyrus-config-updater`. `POST /api/update/repository` accepts `clone_mode: "ensure" | "status"`. The new `POST /api/update/repository/status` is a read-only probe and acts as the capability signal (legacy runtimes return 404). Responses use the actions `pending|missing|verified|cloned`; every error carries a `category`, mapped to HTTP 400/409/422/500.
