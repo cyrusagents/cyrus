@@ -143,7 +143,14 @@ beforeEach(() => {
 	mkdirSync(cyrusHome, { recursive: true });
 	shimLog = join(root, "gh-calls.log");
 	installGhShim(join(root, "bin"));
-	for (const key of ["PATH", "CYRUS_REPOS_DIR", "GH_SHIM_SLEEP"]) {
+	for (const key of [
+		"PATH",
+		"CYRUS_REPOS_DIR",
+		"GH_SHIM_SLEEP",
+		"GIT_CONFIG_GLOBAL",
+		"GIT_ALLOW_PROTOCOL",
+		"GIT_PROTOCOL_FROM_USER",
+	]) {
 		savedEnv[key] = process.env[key];
 	}
 	delete process.env.CYRUS_REPOS_DIR;
@@ -313,6 +320,26 @@ describe("clone protocol: ensure", () => {
 });
 
 describe("clone protocol: failures", () => {
+	it.each([
+		['[protocol "file"]\n allow = never', "1"],
+		["[protocol]\n allow = never", "1"],
+		['[protocol "file"]\n allow = user', "0"],
+	])("respects operator Git restrictions: %s", async (config, fromUser) => {
+		savePushedToken();
+		const url = makeRemote("alpha", true);
+		delete process.env.GIT_ALLOW_PROTOCOL;
+		process.env.GIT_PROTOCOL_FROM_USER = fromUser;
+		process.env.GIT_CONFIG_GLOBAL = join(root, "gitconfig");
+		writeFileSync(process.env.GIT_CONFIG_GLOBAL, config);
+		const result = await handleRepository(
+			{ repository_url: url, repository_name: "alpha" },
+			cyrusHome,
+			{ manager },
+		);
+		expect(result.category).toBe("clone_failed");
+		expect(existsSync(join(reposDir, "alpha"))).toBe(false);
+		expect(stagingEntries()).toEqual([]);
+	});
 	it("reports an unavailable repository explicitly and leaves nothing behind", async () => {
 		savePushedToken();
 		const url = `file://${join(root, "remotes", "nope.git")}`;

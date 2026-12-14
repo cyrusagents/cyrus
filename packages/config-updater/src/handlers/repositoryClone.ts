@@ -143,10 +143,24 @@ const ALLOWED_SCHEMES = new Set(["https", "http", "ssh", "git", "file"]);
 
 // Apply the same ceiling after Git URL rewrites, including Git invoked by gh.
 // Preserve any tighter transport restrictions inherited from the operator.
-function allowedProtocols(base: NodeJS.ProcessEnv): string {
+function allowedProtocols(
+	base: NodeJS.ProcessEnv,
+	policies: Map<string, string>,
+): string {
 	const inherited = base.GIT_ALLOW_PROTOCOL?.split(":");
 	return [...ALLOWED_SCHEMES]
-		.filter((scheme) => !inherited || inherited.includes(scheme))
+		.filter((scheme) => {
+			if (inherited && !inherited.includes(scheme)) return false;
+			const policy =
+				policies.get(`protocol.${scheme}.allow`) ??
+				policies.get("protocol.allow") ??
+				(scheme === "file" ? "user" : "always");
+			if (policy === "always") return true;
+			return (
+				policy === "user" &&
+				/^(1|yes|true|on)$/i.test(base.GIT_PROTOCOL_FROM_USER ?? "1")
+			);
+		})
 		.join(":");
 }
 
@@ -256,7 +270,8 @@ function runGit(
 			cwd,
 			env: {
 				...process.env,
-				GIT_ALLOW_PROTOCOL: allowedProtocols(process.env),
+				// Inspection must never fetch objects.
+				GIT_ALLOW_PROTOCOL: "",
 				GIT_OPTIONAL_LOCKS: "0",
 				GIT_TERMINAL_PROMPT: "0",
 			},
@@ -265,11 +280,36 @@ function runGit(
 			windowsHide: true,
 		});
 		child.stdout?.on("data", (chunk: Buffer) => {
-			if (stdout.length < 64 * 1024) stdout += chunk.toString();
+			if (stdout.length <= 64 * 1024) stdout += chunk.toString();
 		});
 		child.on("error", () => resolve({ code: null, stdout: "" }));
 		child.on("close", (code) => resolve({ code, stdout: stdout.trim() }));
 	});
+}
+
+// GIT_ALLOW_PROTOCOL overrides protocol.*.allow. Read the effective config
+// in the clone cwd first, including system, user and command-scope settings.
+async function clonePolicies(cwd: string): Promise<Map<string, string> | null> {
+	const result = await runGit(cwd, [
+		"config",
+		"--null",
+		"--get-regexp",
+		"^protocol(\\.[^.]+)?\\.allow$",
+	]);
+	const policies = new Map<string, string>();
+	if (result.code === 1 && !result.stdout) return policies; // No matching keys.
+	if (
+		result.code !== 0 ||
+		result.stdout.length > 64 * 1024 ||
+		!result.stdout.endsWith("\0")
+	)
+		return null;
+	for (const entry of result.stdout.slice(0, -1).split("\0")) {
+		const split = entry.indexOf("\n");
+		if (split < 1) return null;
+		policies.set(entry.slice(0, split), entry.slice(split + 1).toLowerCase());
+	}
+	return policies;
 }
 
 async function gitOk(cwd: string, args: string[]): Promise<boolean> {
@@ -417,10 +457,11 @@ function installExitHook(): void {
  */
 export function buildCloneEnv(
 	base: NodeJS.ProcessEnv = process.env,
+	policies = new Map<string, string>(),
 ): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {
 		...base,
-		GIT_ALLOW_PROTOCOL: allowedProtocols(base),
+		GIT_ALLOW_PROTOCOL: allowedProtocols(base, policies),
 		GIT_TERMINAL_PROMPT: "0",
 		GH_PROMPT_DISABLED: "1",
 		GCM_INTERACTIVE: "never",
@@ -712,7 +753,10 @@ export class RepositoryCloneManager {
 			return { ok: false, category };
 		};
 
-		const outcome = await this.spawnClone(job, req, jobDir, checkout);
+		const policies = await clonePolicies(jobDir);
+		if (job.cancelled) return fail("clone_cancelled");
+		if (!policies) return fail("clone_failed");
+		const outcome = await this.spawnClone(job, req, jobDir, checkout, policies);
 		if (job.cancelled) return fail("clone_cancelled");
 		if (outcome.spawnErrorCode) {
 			return fail(
@@ -801,6 +845,7 @@ export class RepositoryCloneManager {
 		req: CloneRequest,
 		jobDir: string,
 		checkout: string,
+		policies: Map<string, string>,
 	): Promise<{
 		code: number | null;
 		timedOut: boolean;
@@ -821,7 +866,7 @@ export class RepositoryCloneManager {
 
 			const child = spawn(command, args, {
 				cwd: jobDir,
-				env: buildCloneEnv(),
+				env: buildCloneEnv(process.env, policies),
 				stdio: ["ignore", "ignore", "pipe"],
 				detached: process.platform !== "win32",
 				windowsHide: true,
