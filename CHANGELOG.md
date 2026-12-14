@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Adding a repository can no longer leave a half-cloned copy that Cyrus later treats as ready. Clones are downloaded to a private staging folder and moved into place only once they are complete, have the right `origin`, and can be checked out (empty repositories are supported). A clone that stalls is stopped after a time limit and reported as a failure. A repository removed during its clone is never published. Cyrus never overwrites or moves a folder it cannot confirm is an interrupted clone of the same repository; it reports a conflict instead.
 - `cyrus start` now exits with a non-zero code when startup fails (for example, when the Cloudflare tunnel cannot connect), so pm2, systemd and launchd restart it instead of treating the failure as a clean exit. ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1653](https://github.com/cyrusagents/cyrus/pull/1653))
 - Cyrus no longer starts its Cloudflare tunnel when its port is only partly free (another app holding `127.0.0.1` or `::1` on the same port). It now stops before connecting, with "Port N is already in use…", and exits with code 73. ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1653](https://github.com/cyrusagents/cyrus/pull/1653))
 - `cyrus start` no longer runs on a device pairing that Cyrus has revoked. It exits with code 77 and asks you to link the device again. A revocation counts only once Cyrus Hosted has confirmed it twice; temporary Hosted errors never block startup. ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1653](https://github.com/cyrusagents/cyrus/pull/1653))
@@ -13,6 +14,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Cyrus Hosted can add large repositories without the request timing out. It can start a clone in the background and check on it until it is ready or has failed with a specific reason. Older Hosted versions keep the previous one-request behavior.
 - `cyrus auth --no-start` saves a device pairing without starting Cyrus, and `cyrus auth` can read the key from `CYRUS_AUTH_KEY` so it never appears in the process list. ([CYPACK-1682](https://linear.app/cyrusai/issue/CYPACK-1682), [#1653](https://github.com/cyrusagents/cyrus/pull/1653))
 
 ### Security

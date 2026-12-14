@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { handleCheckGh } from "./handlers/checkGh.js";
 import { handleCheckGlab } from "./handlers/checkGlab.js";
 import { handleConfigureMcp } from "./handlers/configureMcp.js";
@@ -8,6 +8,7 @@ import { handleGitHubTokens } from "./handlers/githubTokens.js";
 import {
 	handleRepository,
 	handleRepositoryDelete,
+	handleRepositoryStatus,
 } from "./handlers/repository.js";
 import {
 	handleDeleteSkill,
@@ -62,6 +63,12 @@ export class ConfigUpdater {
 		this.registerRoute("/api/update/cyrus-config", this.handleCyrusConfigRoute);
 		this.registerRoute("/api/update/cyrus-env", this.handleCyrusEnvRoute);
 		this.registerRoute("/api/update/repository", this.handleRepositoryRoute);
+		// Clone protocol capability probe: always read-only. Legacy runtimes
+		// answer 404 here, which is how Hosted detects them.
+		this.registerRoute(
+			"/api/update/repository/status",
+			this.handleRepositoryStatusRoute,
+		);
 		this.registerDeleteRoute(
 			"/api/update/repository",
 			this.handleRepositoryDeleteRoute,
@@ -100,14 +107,13 @@ export class ConfigUpdater {
 			}
 
 			try {
-				const response = await handler.call(this, request.body);
-				const statusCode = response.success ? 200 : 400;
-				return reply.status(statusCode).send(response);
-			} catch (error) {
+				return this.sendResponse(reply, await handler.call(this, request.body));
+			} catch {
+				// Never echo exception messages: they can carry paths or URLs.
 				return reply.status(500).send({
 					success: false,
 					error: "Internal server error",
-					details: error instanceof Error ? error.message : String(error),
+					category: "internal_error",
 				});
 			}
 		});
@@ -131,14 +137,13 @@ export class ConfigUpdater {
 			}
 
 			try {
-				const response = await handler.call(this, request.body);
-				const statusCode = response.success ? 200 : 400;
-				return reply.status(statusCode).send(response);
-			} catch (error) {
+				return this.sendResponse(reply, await handler.call(this, request.body));
+			} catch {
+				// Never echo exception messages: they can carry paths or URLs.
 				return reply.status(500).send({
 					success: false,
 					error: "Internal server error",
-					details: error instanceof Error ? error.message : String(error),
+					category: "internal_error",
 				});
 			}
 		});
@@ -162,17 +167,29 @@ export class ConfigUpdater {
 			}
 
 			try {
-				const response = await handler.call(this, request.query || {});
-				const statusCode = response.success ? 200 : 400;
-				return reply.status(statusCode).send(response);
-			} catch (error) {
+				return this.sendResponse(
+					reply,
+					await handler.call(this, request.query || {}),
+				);
+			} catch {
+				// Never echo exception messages: they can carry paths or URLs.
 				return reply.status(500).send({
 					success: false,
 					error: "Internal server error",
-					details: error instanceof Error ? error.message : String(error),
+					category: "internal_error",
 				});
 			}
 		});
+	}
+
+	/**
+	 * Send a handler response: 200 on success, otherwise the handler's
+	 * `httpStatus` (default 400). `httpStatus` itself is never sent.
+	 */
+	private sendResponse(reply: FastifyReply, response: ApiResponse) {
+		if (response.success) return reply.status(200).send(response);
+		const { httpStatus, ...body } = response;
+		return reply.status(httpStatus ?? 400).send(body);
 	}
 
 	/**
@@ -227,6 +244,15 @@ export class ConfigUpdater {
 		payload: RepositoryPayload,
 	): Promise<ApiResponse> {
 		return handleRepository(payload, this.cyrusHome);
+	}
+
+	/**
+	 * Handle read-only repository clone status
+	 */
+	private async handleRepositoryStatusRoute(
+		payload: RepositoryPayload,
+	): Promise<ApiResponse> {
+		return handleRepositoryStatus(payload, this.cyrusHome);
 	}
 
 	/**
