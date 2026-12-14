@@ -416,6 +416,9 @@ exit 1
 			"--upload-pack=touch /tmp/x",
 			"",
 			"ext::sh -c x",
+			"ext::invalid",
+			"custom::org/repo",
+			"https::https://example.invalid/org/repo",
 		]) {
 			const res = await handleRepository(
 				{ repository_url, repository_name: "x", clone_mode: "ensure" },
@@ -731,6 +734,29 @@ describe("url helpers", () => {
 		);
 		expect(repoUrlsMatch(a, normalizeRepoUrl("git@host:org/repo.git"))).toBe(
 			true,
+		);
+	});
+	it("permits supported transports and SCP-style SSH", () => {
+		for (const url of [
+			"https://example.invalid/org/repo",
+			"http://example.invalid/org/repo",
+			"git://example.invalid/org/repo",
+			"ssh://git@example.invalid/org/repo",
+			"file:///tmp/repo",
+			"git@example.invalid:org/repo",
+			"host:org/repo",
+		])
+			expect(normalizeRepoUrl(url)).not.toBeNull();
+	});
+	it("restricts child Git transports without widening an inherited allowlist", () => {
+		expect(buildCloneEnv({}).GIT_ALLOW_PROTOCOL).toBe(
+			"https:http:ssh:git:file",
+		);
+		expect(
+			buildCloneEnv({ GIT_ALLOW_PROTOCOL: "ssh:ext" }).GIT_ALLOW_PROTOCOL,
+		).toBe("ssh");
+		expect(buildCloneEnv({ GIT_ALLOW_PROTOCOL: "" }).GIT_ALLOW_PROTOCOL).toBe(
+			"",
 		);
 	});
 	it("appends stall limits without dropping scoped credential helper entries", () => {

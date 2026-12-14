@@ -141,12 +141,24 @@ export type NormalizedRepoUrl = string;
 
 const ALLOWED_SCHEMES = new Set(["https", "http", "ssh", "git", "file"]);
 
+// Apply the same ceiling after Git URL rewrites, including Git invoked by gh.
+// Preserve any tighter transport restrictions inherited from the operator.
+function allowedProtocols(base: NodeJS.ProcessEnv): string {
+	const inherited = base.GIT_ALLOW_PROTOCOL?.split(":");
+	return [...ALLOWED_SCHEMES]
+		.filter((scheme) => !inherited || inherited.includes(scheme))
+		.join(":");
+}
+
 /** Only GitHub.com has known-equivalent clone spellings. Elsewhere even
  * the SSH user, a leading slash or the .git suffix can change the repo.
  * Keep an exact digest rather than retaining credentials in the job history. */
 function parseRepoUrl(url: string): NormalizedRepoUrl | null {
 	let githubPath: string | undefined;
+	// Git interprets a double colon before the path as a remote helper.
+	if (/^[^/:]+::/.test(url)) return null;
 	if (url.includes("://")) {
+		if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return null;
 		const parsed = new URL(url);
 		const scheme = parsed.protocol.slice(0, -1).toLowerCase();
 		if (
@@ -244,6 +256,7 @@ function runGit(
 			cwd,
 			env: {
 				...process.env,
+				GIT_ALLOW_PROTOCOL: allowedProtocols(process.env),
 				GIT_OPTIONAL_LOCKS: "0",
 				GIT_TERMINAL_PROMPT: "0",
 			},
@@ -407,6 +420,7 @@ export function buildCloneEnv(
 ): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {
 		...base,
+		GIT_ALLOW_PROTOCOL: allowedProtocols(base),
 		GIT_TERMINAL_PROMPT: "0",
 		GH_PROMPT_DISABLED: "1",
 		GCM_INTERACTIVE: "never",
