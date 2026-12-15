@@ -51,6 +51,10 @@ describe("config", () => {
 			expect(availableTools).toHaveLength(33);
 		});
 
+		it("does not advertise the SendFeedback tool removed in Claude Code 2.1.347", () => {
+			expect(availableTools).not.toContain("SendFeedback");
+		});
+
 		it("should define read-only tools", () => {
 			expect(readOnlyTools).toEqual([
 				"Read(**)",

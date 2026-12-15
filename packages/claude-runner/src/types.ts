@@ -109,7 +109,10 @@ export interface ClaudeRunnerConfig {
 	 * Override how the Claude Code process is spawned. Forwarded to the SDK's
 	 * `query()` option of the same name. Lets the CLI run somewhere other than a
 	 * local child process — a container, a pod, a remote host — as long as the
-	 * returned object proxies stdin/stdout and exit.
+	 * returned object proxies stdin/stdout and exit. Since Agent SDK 0.3.347,
+	 * every stream-json record written to stdout must end with a newline; the SDK
+	 * intentionally drops an unterminated final record. Cyrus forwards this
+	 * operator-owned callback unchanged and does not rewrite its byte stream.
 	 */
 	spawnClaudeCodeProcess?: (options: SpawnOptions) => SpawnedProcess;
 	extraArgs?: Record<string, string | null>; // Additional CLI arguments to pass to Claude Code (e.g., { 'output-format': 'json' } for --output-format=json, or { verbose: null } for boolean flags)
