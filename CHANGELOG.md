@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the Claude runtime to [`@anthropic-ai/claude-agent-sdk` 0.3.347](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03347) and [`@anthropic-ai/sdk` 1.21.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.21.0), bringing Claude Code 2.1.347, more reliable session resume and MCP tool refreshes, accurate forked-skill failures, safer file rewind after backup errors, and streaming/tool-helper fixes. Cyrus now selects settings delivery explicitly for bundled, custom-executable, and custom-spawn runtimes, keeps sandbox policy in the SDK's authoritative `sandbox` option, and prevents sandboxed Bash from bypassing fail-closed auto-mode review. The refreshed runtime retains custom-executable MCP compatibility and the same 26 native plus three dynamic MCP resource tools. ([CYPACK-1691](https://linear.app/cyrusai/issue/CYPACK-1691/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1661](https://github.com/cyrusagents/cyrus/pull/1661); supersedes [CYPACK-1688](https://linear.app/cyrusai/issue/CYPACK-1688/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1658](https://github.com/cyrusagents/cyrus/pull/1658))
+
 ## [0.2.87] - 2026-12-13
 
 ### Fixed
