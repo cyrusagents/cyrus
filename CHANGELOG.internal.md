@@ -4,6 +4,11 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+## [0.2.88] - 2026-12-15
+
+- Release 0.2.88 ([#1664](https://github.com/cyrusagents/cyrus/pull/1664)); no internal-only changes since 0.2.87.
+- Widened the `pnpm-workspace.yaml` `semver` floor from `>=7.0.0 <7.5.2: '>=7.5.2'` to `>=7.0.0 <7.8.6: '>=7.8.6'`, superseding and removing the narrower entry per the dependency security policy's override-cleanup rule. The vulnerable version is pulled in transitively via `fastify@5.12.7` (a direct dependency with no release that resolves to a patched `semver`), so a root override remains the correct fix rather than a direct-dep bump. Verified the new lockfile resolution (`semver@7.8.6`) against npm registry `dist.integrity` and confirmed `pnpm audit --prod` reports zero advisories. ([#1665](https://github.com/cyrusagents/cyrus/pull/1665))
+
 ## [0.2.87] - 2026-12-13
 
 ### Added

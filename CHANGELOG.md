@@ -4,9 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.88] - 2026-12-15
+
 ### Changed
 
-- Updated the bundled Codex CLI and SDK from 0.170.0 to 0.178.0.
+- Updated the bundled Codex CLI and SDK from 0.170.0 to 0.178.0. ([#1664](https://github.com/cyrusagents/cyrus/pull/1664))
+
+### Security
+
+- Stopped installing vulnerable `semver` releases (below `7.8.6`, pulled in transitively via `fastify`) affected by a moderate-severity Regular Expression Denial of Service (ReDoS) in range parsing. Cyrus does not use `semver` directly. ([alert #213](https://github.com/cyrusagents/cyrus/security/dependabot/213), [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), [#1665](https://github.com/cyrusagents/cyrus/pull/1665))
+
+### Packages
+
+- cyrus-cloudflare-tunnel-client@0.2.88
+- cyrus-mcp-tools@0.2.88
+- cyrus-core@0.2.88
+- cyrus-claude-runner@0.2.88
+- cyrus-config-updater@0.2.88
+- cyrus-linear-event-transport@0.2.88
+- cyrus-github-event-transport@0.2.88
+- cyrus-gitlab-event-transport@0.2.88
+- cyrus-slack-event-transport@0.2.88
+- cyrus-zulip-event-transport@0.2.88
+- cyrus-plane-event-transport@0.2.88
+- cyrus-simple-agent-runner@0.2.88
+- cyrus-opencode-runner@0.2.88
+- cyrus-codex-runner@0.2.88
+- cyrus-cursor-runner@0.2.88
+- cyrus-gemini-runner@0.2.88
+- cyrus-edge-worker@0.2.88
+- cyrus-ai@0.2.88
 
 ## [0.2.87] - 2026-12-13
 

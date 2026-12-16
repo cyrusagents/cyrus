@@ -1,0 +1,65 @@
+{
+	"version": "0.2.88",
+	"previousRelease": "v0.2.87",
+	"previousReleaseCommit": "9e027dd901d02be154f77dd86d1e2938bbe45f46",
+	"payloadSha256": "0b5a927d4b605e7bf17de93d12812c29d91c476b1cebc23339e7bd0ecf78e9a9",
+	"f1Applicability": "not-applicable",
+	"rationale": "The released payload since v0.2.87 is PR #1664 (https://github.com/cyrusagents/cyrus/pull/1664, bumping bundled @openai/codex and @openai/codex-sdk from 0.170.0 to 0.178.0), plus this release-prep branch's version bumps, changelog entries, and release evidence, plus a coordinator-authorized narrow dependency-security correction (PR #1665 review) that widens the pnpm-workspace.yaml semver override floor from '>=7.0.0 <7.5.2: >=7.5.2' to '>=7.0.0 <7.8.6: >=7.8.6', fixing GHSA-rfgr-cjwv-66j6 (moderate semver ReDoS, alert #213) pulled in transitively via fastify@5.12.7 (a direct dependency with no release that resolves to a patched semver). No Cyrus source file under packages/*/src or apps/*/src changed: the diff touches only CHANGELOG.md, CHANGELOG.internal.md, package.json version fields, pnpm-workspace.yaml (one override line), pnpm-lock.yaml (the semver resolution and its two consumers, fastify and make-dir), and this evidence file (excluded from the hash). CodexRunner's own integration code is untouched, and no CLI flags, config schema, prompts, routing, or activity-formatting behavior changed. Both the Codex SDK bump and the semver lockfile correction are packaging/dependency-only changes whose runtime behavior depends on upstream package internals, not Cyrus workflow logic, so neither changes any F1-covered workflow behavior.",
+	"checks": [
+		{
+			"command": "pnpm install",
+			"status": "passed",
+			"result": "Install completed cleanly after widening the semver override; pnpm-lock.yaml updated only the semver resolution (7.8.5 -> 7.8.6) and its two consumers (fastify, make-dir)."
+		},
+		{
+			"command": "pnpm -r why semver",
+			"status": "passed",
+			"result": "Single resolved version: semver@7.8.6, via fastify@5.12.7 and make-dir@4.0.0 (istanbul-lib-report devDependency chain)."
+		},
+		{
+			"command": "npm view semver@7.8.6 dist.integrity",
+			"status": "passed",
+			"result": "Registry dist.integrity sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw== matches the resolution recorded in pnpm-lock.yaml exactly."
+		},
+		{
+			"command": "pnpm audit --prod",
+			"status": "passed",
+			"result": "No known vulnerabilities found (previously reported one moderate semver/fastify advisory, GHSA-rfgr-cjwv-66j6 / alert #213, now resolved)."
+		},
+		{
+			"command": "pnpm build",
+			"status": "passed",
+			"result": "All 20 workspace projects built successfully with tsgo."
+		},
+		{
+			"command": "pnpm typecheck",
+			"status": "passed",
+			"result": "All 19 typechecked workspace projects passed tsgo --noEmit."
+		},
+		{
+			"command": "pnpm --filter cyrus-codex-runner test:run",
+			"status": "passed",
+			"result": "14 test files, 91/91 tests passed."
+		},
+		{
+			"command": "pnpm test:packages:run",
+			"status": "passed",
+			"result": "All package test suites passed across the monorepo (e.g. edge-worker 1044 passed/1 skipped, claude-runner 193 passed, codex-runner 91 passed, gemini-runner 198 passed/1 skipped); no failures."
+		},
+		{
+			"command": "pnpm --filter cyrus-ai test:run",
+			"status": "passed",
+			"result": "15 test files, 192/192 CLI tests passed."
+		},
+		{
+			"command": "pnpm lint",
+			"status": "passed",
+			"result": "Exit 0; 15 pre-existing warnings in unrelated files (packages/simple-agent-runner), no errors."
+		},
+		{
+			"command": "node scripts/release-packages.mjs validate 0.2.88",
+			"status": "passed",
+			"result": "Validator accepted exact version 0.2.88 across all 18 coordinated packages, dependency order, repository metadata, changelog completeness, and this release-verification evidence."
+		}
+	]
+}
