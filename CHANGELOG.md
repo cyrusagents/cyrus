@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the bundled Codex CLI and SDK from 0.170.0 to 0.178.0.
+
 ## [0.2.87] - 2026-12-13
 
 ### Fixed
