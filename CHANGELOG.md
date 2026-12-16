@@ -10,6 +10,10 @@ All notable changes to this project will be documented in this file.
 
 - Updated the bundled Codex CLI and SDK from 0.170.0 to 0.178.0. ([#1664](https://github.com/cyrusagents/cyrus/pull/1664))
 
+### Security
+
+- Stopped installing vulnerable `semver` releases (below `7.8.6`, pulled in transitively via `fastify`) affected by a moderate-severity Regular Expression Denial of Service (ReDoS) in range parsing. Cyrus does not use `semver` directly. ([alert #213](https://github.com/cyrusagents/cyrus/security/dependabot/213), [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), [#1665](https://github.com/cyrusagents/cyrus/pull/1665))
+
 ### Packages
 
 - cyrus-cloudflare-tunnel-client@0.2.88
