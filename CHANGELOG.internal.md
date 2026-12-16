@@ -4,6 +4,10 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+## [0.2.88] - 2026-12-15
+
+- Release 0.2.88 ([#1664](https://github.com/cyrusagents/cyrus/pull/1664)); no internal-only changes since 0.2.87.
+
 ## [0.2.87] - 2026-12-13
 
 ### Added

@@ -1,0 +1,50 @@
+{
+	"version": "0.2.88",
+	"previousRelease": "v0.2.87",
+	"previousReleaseCommit": "9e027dd901d02be154f77dd86d1e2938bbe45f46",
+	"payloadSha256": "48fc47eb62a8b9e0ddb817fbbef7b3b7bd7dbf8626eb876f7b67bd673f2953fd",
+	"f1Applicability": "not-applicable",
+	"rationale": "The entire released payload since v0.2.87 is PR #1664 (https://github.com/cyrusagents/cyrus/pull/1664), which bumps the bundled @openai/codex and @openai/codex-sdk dependency version strings in packages/codex-runner/package.json from ^0.170.0 to ^0.178.0 and regenerates pnpm-lock.yaml accordingly, plus this release-prep commit's version bumps, changelog entries, and release evidence. No Cyrus source file under packages/*/src or apps/*/src changed in #1664 (git diff --stat for the PR shows only CHANGELOG.md, packages/codex-runner/package.json, and pnpm-lock.yaml). CodexRunner's own integration code (argument building, event mapping, config translation) is untouched, and no CLI flags, config schema, prompts, routing, or activity-formatting behavior changed. This is a packaging-only dependency version bump whose runtime behavior depends on upstream Codex 0.178.0, not on any Cyrus workflow logic, so it changes no F1-covered workflow behavior.",
+	"checks": [
+		{
+			"command": "pnpm install",
+			"status": "passed",
+			"result": "Frozen-equivalent install completed cleanly; pnpm-lock.yaml had no further changes beyond what #1664 already committed."
+		},
+		{
+			"command": "pnpm build",
+			"status": "passed",
+			"result": "All 20 workspace projects (including packages/codex-runner against the bumped @openai/codex@^0.178.0 / @openai/codex-sdk@^0.178.0) built successfully with tsgo."
+		},
+		{
+			"command": "pnpm typecheck",
+			"status": "passed",
+			"result": "All 19 typechecked workspace projects passed tsgo --noEmit, including packages/codex-runner against the new SDK types."
+		},
+		{
+			"command": "pnpm --filter cyrus-codex-runner test:run",
+			"status": "passed",
+			"result": "14 test files, 91/91 tests passed against @openai/codex-sdk@0.178.0 — matches the 91 Codex runner tests the PR author reported passing."
+		},
+		{
+			"command": "pnpm test:packages:run",
+			"status": "passed",
+			"result": "All package test suites passed across the monorepo (e.g. edge-worker 1044 passed/1 skipped, claude-runner 193 passed, codex-runner 91 passed, gemini-runner 198 passed/1 skipped); no failures."
+		},
+		{
+			"command": "pnpm --filter cyrus-ai test:run",
+			"status": "passed",
+			"result": "15 test files, 192/192 CLI tests passed."
+		},
+		{
+			"command": "pnpm lint",
+			"status": "passed",
+			"result": "Exit 0; 15 pre-existing warnings in unrelated files (packages/simple-agent-runner), no errors, no files touched by this release flagged."
+		},
+		{
+			"command": "node scripts/release-packages.mjs validate 0.2.88",
+			"status": "passed",
+			"result": "Validator accepted exact version 0.2.88 across all 18 coordinated packages, dependency order, repository metadata, changelog completeness, and this release-verification evidence."
+		}
+	]
+}
