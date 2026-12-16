@@ -1,8 +1,8 @@
 # CYPACK-1695: Claude Agent SDK 0.3.348 session lifecycle
 
-**Date**: 2026-12-16  
-**Tested source**: `fc73c264ba7a8133c2806a1c02c50c087d1f5572` plus uncommitted prerelease-only package version metadata  
-**Goal**: Verify that Claude Agent SDK 0.3.348 starts a Linear-style session, delivers settings and MCP configuration during initialization, emits tool activity and a final response, and stops cleanly.  
+**Date**: 2026-12-16
+**Tested source**: `fc73c264ba7a8133c2806a1c02c50c087d1f5572` plus uncommitted prerelease-only package version metadata
+**Goal**: Verify that Claude Agent SDK 0.3.348 starts a Linear-style session, delivers settings and MCP configuration during initialization, emits tool activity and a final response, and stops cleanly.
 **Test repository**: `/private/tmp/f1-cypack-1695.Le0TQo/repo` (removed after the drive)
 
 ## Verification results
@@ -39,6 +39,15 @@
 | The Bedrock profile ID moves into request bodies for compatible models. | No migration. Cyrus does not author this upstream header or body field. | Repository source review. |
 | Auto mode recognizes an MCP tool aliased in place of `Bash`. | Compatible with the carried fail-closed auto-mode and sandbox precedence work. Cyrus does not install a Bash alias itself. | Permission-mode and tool-approval tests passed. |
 | `AskUserQuestion` answers marked `replied_in_chat` can wait for the user message. | Additive timing behavior. Cyrus preserves streamed user prompts and does not override the SDK wait. | Streaming prompt tests and source F1 session passed. |
+
+## Claude Code 2.1.347–2.1.348 parity dispositions
+
+| Upstream change | Cyrus disposition | Evidence |
+| --- | --- | --- |
+| Claude Code 2.1.347 stops loading `~/.claude` instructions when `CLAUDE_CONFIG_DIR` points elsewhere. | Accepted isolation boundary. Cyrus forwards the effective `CLAUDE_CONFIG_DIR` and asks the SDK to load user, project, and local setting sources, but does not copy instructions across config roots. Operators that intentionally use an alternate root must import the home instructions or link its `rules` themselves. | `ClaudeRunner.ts` query environment and `settingSources`; F1 used an isolated config directory without inheriting home instructions. |
+| Claude Code 2.1.347 rejects trusted roots or intermediates that are not marked as certificate authorities, or are constrained to another use. | Accepted TLS hardening. Cyrus forwards a configured egress CA through `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, and `GIT_SSL_CAINFO`; it does not weaken certificate validation or add legacy certificates. Operators must provide a correctly issued CA chain. | `RunnerConfigBuilder.buildSandboxConfig`; build, typecheck, and the source F1 session passed. |
+| Claude Code 2.1.347 no longer lets a Bash allow rule for a program cover that program when invoked through `xargs`. | Accepted permission hardening. Cyrus forwards its tool rules and explicit `default` or fail-closed `auto` permission mode without rewriting `xargs` commands or restoring the former transitive grant. Claude Code 2.1.348 may run an allowed program directly in `claude -p`; unresolved auto-mode reviews still reach Cyrus's denying callback. | `ClaudeRunner.ts`; `permission-mode.test.ts`; `RunnerConfigBuilder.tool-approval-mode.test.ts`. |
+| Claude Code 2.1.348 stops a `claude -p` plan before its chat continues on a Console API key under a different account unless the caller explicitly opts into a fork or account switch. | Accepted identity guard. Cyrus assembles the effective inherited, repository, and runner environment at each query and passes `resume` for continuations, but does not pass `--fork-session` or `--allow-account-switch`. If the effective identity changes between the original plan and a resumed query, the upstream guard is allowed to stop the session; Cyrus neither bypasses it nor substitutes an identity for acceptance. | `session-env.ts`; `ClaudeRunner.ts` environment merge and `query({ resume })`; repository search found no account-switch bypass flag. |
 
 ## Tool inventory
 
