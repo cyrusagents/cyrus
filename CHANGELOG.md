@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the Claude runtime to [`@anthropic-ai/claude-agent-sdk` 0.3.353](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03353) and [`@anthropic-ai/sdk` 1.23.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.23.0), bringing Claude Code 2.1.353, more reliable settings and MCP delivery, safer sandbox and auto-mode permission handling, broader background-task support, complete fallback-model replies, improved MCP reconnection and cleanup, and more reliable interruption and hook handling. The refreshed runtime retains custom-executable compatibility, preserves Cyrus's previous 20-subagent resource ceiling unless an operator overrides it, and keeps the same 26 native plus three dynamic MCP resource tools. ([CYPACK-1698](https://linear.app/cyrusai/issue/CYPACK-1698/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1670](https://github.com/cyrusagents/cyrus/pull/1670), [cyrus-hosted#1634](https://github.com/cyrusagents/cyrus-hosted/pull/1634); supersedes [CYPACK-1697](https://linear.app/cyrusai/issue/CYPACK-1697/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1669](https://github.com/cyrusagents/cyrus/pull/1669), [CYPACK-1696](https://linear.app/cyrusai/issue/CYPACK-1696/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1668](https://github.com/cyrusagents/cyrus/pull/1668), [CYPACK-1695](https://linear.app/cyrusai/issue/CYPACK-1695/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1666](https://github.com/cyrusagents/cyrus/pull/1666), [CYPACK-1691](https://linear.app/cyrusai/issue/CYPACK-1691/update-anthropic-aiclaude-agent-sdk-and-anthropic-aisdk-to-the-latest), [#1661](https://github.com/cyrusagents/cyrus/pull/1661))
+
 ## [0.2.88] - 2026-12-15
 
 ### Changed

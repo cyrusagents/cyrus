@@ -15,6 +15,8 @@ const AUTH_ENV_KEYS = [
 	"ANTHROPIC_AUTH_TOKEN",
 ] as const;
 
+const DEFAULT_MAX_CONCURRENT_SUBAGENTS = "20";
+
 /**
  * Cyrus-specific env vars injected into every Claude Code subprocess.
  * Both `ClaudeRunner.start()` and `EdgeWorker.warmupRecentSessions()`
@@ -75,6 +77,14 @@ export function buildBaseSessionEnv(
 		...env,
 		...CYRUS_SESSION_ENV,
 		...extra,
+		// Claude Code 2.1.349 raised its default from 20 to 64 concurrent
+		// subagents (32 on hosts with <=4 GB). Preserve Cyrus's established
+		// unattended-session resource ceiling unless an operator explicitly
+		// supplies another value through the process or runner environment.
+		CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS:
+			extra?.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS ??
+			env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS ??
+			DEFAULT_MAX_CONCURRENT_SUBAGENTS,
 		// Unlike ordinary session flags, these security boundaries are not
 		// operator/repository customization points.
 		CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME:

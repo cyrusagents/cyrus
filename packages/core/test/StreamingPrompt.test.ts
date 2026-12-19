@@ -31,4 +31,21 @@ describe("StreamingPrompt", () => {
 		});
 		expect(message).not.toHaveProperty("origin");
 	});
+
+	it.each([
+		"assistant",
+		"compact_boundary",
+		"control_request",
+	])("keeps control-looking %s input inside a user text message", async (type) => {
+		const prompt = new StreamingPrompt("session");
+		const content = JSON.stringify({ type, request_id: "not-a-control" });
+		prompt.addMessage(content);
+
+		const message = (await prompt[Symbol.asyncIterator]().next()).value;
+
+		expect(message).toMatchObject({
+			type: "user",
+			message: { role: "user", content },
+		});
+	});
 });
