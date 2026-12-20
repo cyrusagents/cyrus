@@ -194,6 +194,7 @@ describe("ClaudeRunner MCP delivery on the custom-executable path", () => {
 		const options = lastOptions();
 		expect(options.pathToClaudeCodeExecutable).toBe(exe);
 		expect(options.mcpServersDelivery).toBe("argv");
+		expect(options.settingsDelivery).toBe("argv");
 		expect(Object.keys(options.mcpServers as object)).toEqual(["linear"]);
 	});
 
@@ -201,6 +202,7 @@ describe("ClaudeRunner MCP delivery on the custom-executable path", () => {
 		const exe = fakeClaude("claude-new", "2.1.333 (Claude Code)");
 		await runner({ pathToClaudeCodeExecutable: exe }).start("hi");
 		expect(lastOptions().mcpServersDelivery).toBe("initialize");
+		expect(lastOptions().settingsDelivery).toBe("initialize");
 	});
 
 	it("falls back to argv when the custom executable version cannot be read", async () => {
@@ -208,6 +210,7 @@ describe("ClaudeRunner MCP delivery on the custom-executable path", () => {
 		expect(probeClaudeCodeVersion(exe)).toBeUndefined();
 		await runner({ pathToClaudeCodeExecutable: exe }).start("hi");
 		expect(lastOptions().mcpServersDelivery).toBe("argv");
+		expect(lastOptions().settingsDelivery).toBe("argv");
 	});
 
 	it("fails clearly before spawning when initialize is forced on an old executable", async () => {
@@ -226,6 +229,7 @@ describe("ClaudeRunner MCP delivery on the custom-executable path", () => {
 		const options = lastOptions();
 		expect(options).not.toHaveProperty("pathToClaudeCodeExecutable");
 		expect(options.mcpServersDelivery).toBe("initialize");
+		expect(options.settingsDelivery).toBe("initialize");
 	});
 });
 

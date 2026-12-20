@@ -353,11 +353,18 @@ describe("ClaudeRunner pending-work lifecycle (CYPACK-1310)", () => {
 			{
 				type: "system",
 				subtype: "task_notification",
-				task_id: "task-1",
+				task_id: "mcp-task-1",
+				run_id: "mcp-run-1",
+				tool_use_id: "mcp-tool-use-1",
 				status: "completed",
-				reason: "unfinished_at_resume",
-				task_type: "shell",
+				task_type: "mcp_task",
 				output_file: "/tmp/task-1",
+				resource_links: [
+					{
+						name: "large-result.txt",
+						uri: "file:///tmp/large-result.txt",
+					},
+				],
 				summary: "done",
 			},
 			{ type: "system", subtype: "background_tasks_changed", tasks: [] },
@@ -375,6 +382,11 @@ describe("ClaudeRunner pending-work lifecycle (CYPACK-1310)", () => {
 		for (const event of taskEvents) state.emit(event);
 		await eventsReceived;
 		expect(seen).toEqual(taskEvents);
+		expect(seen[1]).toMatchObject({
+			subtype: "task_notification",
+			task_type: "mcp_task",
+			resource_links: [{ uri: "file:///tmp/large-result.txt" }],
+		});
 		expect(runner.isRunning()).toBe(true);
 		expect(runner.hasPendingWork()).toBe(true);
 
