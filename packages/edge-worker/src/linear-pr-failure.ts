@@ -13,6 +13,12 @@ type Stage =
 	| "create"
 	| "resume";
 const checkoutReasons = {
+	"Git status timed out":
+		"Git timed out checking the worktree. Check the runner load and retry.",
+	"Git status failed":
+		"Git could not read the worktree status. Check the repository and runner permissions before retrying.",
+	"Setup output blocks update":
+		"The PR advanced and setup left local changes. Preserve or move those changes before retrying the update.",
 	"Unexpected origin":
 		"Check that the fetch and push URLs for origin both match the configured repository.",
 	"PR head changed":

@@ -4973,10 +4973,57 @@ ${taskSection}`;
 	}
 
 	private readonly startingLinearPRs = new Set<string>();
+	private readonly pendingPRStarts = new Map<
+		string,
+		{ controller: AbortController; tail: Promise<void> }
+	>();
+
+	// Serialize only preparation. Once started, follow-ups stream into the running agent.
+	private async prepareLinearPR(
+		webhook: AgentSessionCreatedWebhook | AgentSessionPromptedWebhook,
+		prId: string,
+		prepare: (signal: AbortSignal) => Promise<void>,
+	) {
+		const id = webhook.agentSession.id;
+		const key = `${webhook.organizationId}:${prId}`;
+		const previous = this.pendingPRStarts.get(id);
+		// A later prompt waits for the stopped operation to drain, but has its own signal.
+		const controller =
+			previous && !previous.controller.signal.aborted
+				? previous.controller
+				: new AbortController();
+		const run = async () => {
+			if (controller.signal.aborted) return;
+			if (this.startingLinearPRs.has(key)) {
+				await this.postLinearPullRequestActivity(
+					webhook.organizationId,
+					id,
+					"error",
+					"A session for this PR is starting. Please wait for it to finish.",
+				);
+				return;
+			}
+			this.startingLinearPRs.add(key);
+			try {
+				await prepare(controller.signal);
+			} finally {
+				this.startingLinearPRs.delete(key);
+			}
+		};
+		const tail = (previous?.tail ?? Promise.resolve()).then(run, run);
+		this.pendingPRStarts.set(id, { controller, tail });
+		try {
+			await tail;
+		} finally {
+			if (this.pendingPRStarts.get(id)?.tail === tail)
+				this.pendingPRStarts.delete(id);
+		}
+	}
 	private async handleLinearPullRequestSessionCreated(
 		webhook: AgentSessionCreatedWebhook,
 		repos: RepositoryConfig[],
 		linearPullRequestId: string,
+		signal: AbortSignal,
 	): Promise<void> {
 		const agentSessionId = webhook.agentSession.id;
 		const linearWorkspaceId = webhook.organizationId;
@@ -5057,6 +5104,7 @@ ${taskSection}`;
 			pr,
 			agentSessionId,
 		);
+		if (signal.aborted) return;
 		if (!validation.ok) {
 			await fail(validation.reason);
 			return;
@@ -5104,6 +5152,37 @@ ${taskSection}`;
 			return;
 		}
 
+		if (signal.aborted) return;
+		const issue = {
+			id: `linear-pr-${linearPullRequestId}`,
+			identifier: `${pr.repo}#${pr.number}`,
+			title: validation.title || `PR #${pr.number}`,
+			branchName: validation.headRef,
+		};
+		if (workspace.finishSetup) {
+			let completed = false;
+			try {
+				await this.gitService.initializeWorktree(
+					repository,
+					workspace.path,
+					issue,
+					{
+						globalSetupScript: this.config.global_setup_script,
+						onRepoSetupHookEvent: (activity) =>
+							this.activityPoster.postRepoSetupHookActivity(
+								agentSessionId,
+								linearWorkspaceId,
+								activity,
+							),
+					},
+				);
+				completed = true;
+			} finally {
+				// Capture partial setup output on failure without marking setup complete.
+				await workspace.finishSetup(completed);
+			}
+		}
+		if (signal.aborted) return;
 		const binding: LinearPullRequestBinding = {
 			...pr,
 			linearPullRequestId,
@@ -5114,13 +5193,8 @@ ${taskSection}`;
 		const session = this.agentSessionManager.createCyrusAgentSession(
 			agentSessionId,
 			`linear-pr-${linearPullRequestId}`,
-			{
-				id: `linear-pr-${linearPullRequestId}`,
-				identifier: `${pr.repo}#${pr.number}`,
-				title: validation.title || `PR #${pr.number}`,
-				branchName: validation.headRef,
-			},
-			workspace,
+			issue,
+			{ path: workspace.path, isGitWorktree: workspace.isGitWorktree },
 			"linear",
 			[
 				{
@@ -5157,12 +5231,14 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 			prompt,
 			linearWorkspaceId,
 			false,
+			signal,
 		);
 	}
 
 	private async handleLinearPullRequestPrompt(
 		webhook: AgentSessionPromptedWebhook,
 		session: CyrusAgentSession | undefined,
+		signal: AbortSignal,
 	): Promise<void> {
 		const agentSessionId = webhook.agentSession.id;
 		const linearWorkspaceId = webhook.organizationId;
@@ -5249,6 +5325,31 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 			}
 		}
 
+		if (existingRunner?.isRunning()) {
+			await fail(
+				"The agent is still working and couldn't accept this message. Please resend it when the agent finishes.",
+			);
+			return;
+		}
+		if (
+			this.agentSessionManager
+				.getAllSessions()
+				.some(
+					(other) =>
+						other.id !== agentSessionId &&
+						other.agentRunner?.isRunning() &&
+						other.repositories?.some(
+							(r) =>
+								r.repositoryId === repository.id &&
+								r.branchName === binding.headRef,
+						),
+				)
+		) {
+			await fail(
+				"Cyrus is already working on this branch in another session. Retry when it finishes.",
+			);
+			return;
+		}
 		await this.postLinearPullRequestActivity(
 			linearWorkspaceId,
 			agentSessionId,
@@ -5260,6 +5361,7 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 			binding,
 			agentSessionId,
 		);
+		if (signal.aborted) return;
 		if (!validation.ok) {
 			await fail(`I can't continue: ${validation.reason}.`);
 			return;
@@ -5295,7 +5397,7 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 		}
 		binding.baseRef = validation.baseRef;
 
-		existingRunner?.stop();
+		if (signal.aborted) return;
 		await this.startLinearPullRequestRunner(
 			session,
 			repository,
@@ -5303,6 +5405,7 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 			`<user_request>\n${body}\n</user_request>`,
 			linearWorkspaceId,
 			true,
+			signal,
 		);
 	}
 
@@ -5332,6 +5435,7 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 		prompt: string,
 		linearWorkspaceId: string,
 		resume: boolean,
+		signal: AbortSignal,
 	): Promise<void> {
 		const sessionId = session.id;
 		const resumeSessionId = resume
@@ -5369,14 +5473,18 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 				this.buildSkillSessionContext(repository, undefined, session),
 				"linear",
 			);
+			if (signal.aborted) return;
 			const runner = this.createRunnerForType(runnerType, config);
 			this.agentSessionManager.addAgentRunner(sessionId, runner);
 			await this.savePersistedState();
+			if (signal.aborted) return;
 			this.logger.info(
 				`Starting ${runnerType} runner for Linear PR session ${binding.url} (${resume ? "resume" : "new"})`,
 			);
-			runner
-				.start(prompt)
+			(runner.supportsStreamingInput && runner.startStreaming
+				? runner.startStreaming(prompt)
+				: runner.start(prompt)
+			)
 				.catch(async (error: unknown) => {
 					reportPRFailure(
 						this.logger,
@@ -5418,29 +5526,14 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 	): Promise<void> {
 		const linearPullRequestId = getLinearPullRequestId(webhook);
 		if (linearPullRequestId) {
-			const key = `${webhook.organizationId}:${linearPullRequestId}`;
-			if (this.startingLinearPRs.has(key)) {
-				if (this.startingLinearPRs.has(webhook.agentSession.id)) return;
-				await this.postLinearPullRequestActivity(
-					webhook.organizationId,
-					webhook.agentSession.id,
-					"error",
-					"A session for this PR is starting. Please wait for it to finish.",
-				);
-				return;
-			}
-			this.startingLinearPRs.add(key);
-			this.startingLinearPRs.add(webhook.agentSession.id);
-			try {
-				await this.handleLinearPullRequestSessionCreated(
+			await this.prepareLinearPR(webhook, linearPullRequestId, (signal) =>
+				this.handleLinearPullRequestSessionCreated(
 					webhook,
 					repos,
 					linearPullRequestId,
-				);
-			} finally {
-				this.startingLinearPRs.delete(key);
-				this.startingLinearPRs.delete(webhook.agentSession.id);
-			}
+					signal,
+				),
+			);
 			return;
 		}
 
@@ -5861,6 +5954,23 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 			`Received stop signal for agent activity session ${agentSessionId}`,
 		);
 
+		const pending = this.pendingPRStarts.get(agentSessionId);
+		if (pending) {
+			pending.controller.abort();
+			if (
+				!this.agentSessionManager
+					.getSession(agentSessionId)
+					?.agentRunner?.isRunning()
+			) {
+				await this.postLinearPullRequestActivity(
+					webhook.organizationId,
+					agentSessionId,
+					"response",
+					"Stopped before starting the agent.",
+				);
+				return;
+			}
+		}
 		// Find the session in the single session manager
 		const foundSession = this.agentSessionManager.getSession(agentSessionId);
 
@@ -6323,7 +6433,17 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 			prSession?.metadata?.linearPullRequest ||
 			(!prSession && getLinearPullRequestId(webhook))
 		) {
-			await this.handleLinearPullRequestPrompt(webhook, prSession);
+			const prId =
+				prSession?.metadata?.linearPullRequest?.linearPullRequestId ??
+				getLinearPullRequestId(webhook);
+			if (prId)
+				await this.prepareLinearPR(webhook, prId, (signal) =>
+					this.handleLinearPullRequestPrompt(
+						webhook,
+						this.agentSessionManager.getSession(agentSessionId),
+						signal,
+					),
+				);
 			return;
 		}
 

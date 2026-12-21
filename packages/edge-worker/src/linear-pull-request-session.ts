@@ -150,6 +150,19 @@ export function parsePullRequestUrl(
 	};
 }
 
+// SSH ports select the transport, not the repository's web origin.
+function normalizeSshRemote(remote: string): string {
+	return remote
+		.trim()
+		.replace(
+			/^ssh:\/\/git@([a-z0-9.-]+)(?::(\d{1,5}))?\//i,
+			(prefix, host, port) =>
+				port && (+port < 1 || +port > 65535)
+					? prefix
+					: `https://${host.toLowerCase()}/`,
+		);
+}
+
 export function matchesRemote(
 	remote: string | undefined,
 	pr: Pick<LinearPullRequestRef, "provider" | "host" | "fullName">,
@@ -157,10 +170,8 @@ export function matchesRemote(
 	if (!remote) return false;
 	if (pr.provider === "github")
 		return normalizeGitHubRepoUrl(remote) === pr.fullName;
-	const path = remote
-		.trim()
+	const path = normalizeSshRemote(remote)
 		.replace(/^git@([^:]+):/, "https://$1/")
-		.replace(/^ssh:\/\/git@/, "https://")
 		.replace(/\/$/, "")
 		.replace(/\.git$/, "")
 		.toLowerCase();
@@ -258,7 +269,7 @@ export function normalizeGitHubRepoUrl(url: string | undefined): string | null {
 	if (!url) return null;
 	const m =
 		/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(
-			url.trim(),
+			normalizeSshRemote(url),
 		);
 	return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
 }

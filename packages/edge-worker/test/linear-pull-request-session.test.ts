@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	extractCanonicalPullRequest,
 	getLinearPullRequestId,
+	matchesRemote,
 	normalizeGitHubRepoUrl,
 	validatePullRequestMetadata,
 } from "../src/linear-pull-request-session.js";
@@ -136,4 +137,23 @@ describe("validatePullRequestMetadata", () => {
 	])("rejects %s", (_name, data) => {
 		expect(validatePullRequestMetadata(pr, data).ok).toBe(false);
 	});
+});
+
+it.each([
+	["github", "github.com"],
+	["gitlab", "gitlab.example.org"],
+	["origin", "origin.cursor.com"],
+] as const)("matches %s SSH URLs with optional ports only for the exact host and path", (provider, host) => {
+	const pr = { provider, host, fullName: "team/project" };
+	for (const port of ["", ":22", ":2222"])
+		expect(matchesRemote(`ssh://git@${host}${port}/team/project.git`, pr)).toBe(
+			true,
+		);
+	for (const url of [
+		`ssh://git@${host}.invalid:22/team/project`,
+		`ssh://git@${host}:2222/other/project`,
+		`ssh://git@${host}:65536/team/project`,
+		`https://${host}:2222/team/project`,
+	])
+		expect(matchesRemote(url, pr)).toBe(false);
 });
