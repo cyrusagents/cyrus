@@ -113,7 +113,7 @@ describe("EdgeWorker - issue-less Linear PullRequest sessions", () => {
 		vi.mocked(checkoutLinearPullRequest).mockReset().mockResolvedValue({
 			path: "/test/workspaces/PR-1642",
 			isGitWorktree: true,
-			created: false,
+			finishSetup: undefined,
 		});
 		startRunner = vi
 			.spyOn(edgeWorker, "startLinearPullRequestRunner")
@@ -361,7 +361,7 @@ Resolve the pull request merge conflicts.
 		vi.mocked(checkoutLinearPullRequest).mockResolvedValueOnce({
 			path: "/new",
 			isGitWorktree: true,
-			created: true,
+			finishSetup: vi.fn(),
 		});
 		await edgeWorker.handleWebhook(createdWebhook(), [repo()]);
 		await edgeWorker.handleWebhook(promptedWebhook("continue"), []);
@@ -395,7 +395,11 @@ Resolve the pull request merge conflicts.
 		});
 		checkout.mockImplementationOnce(async () => {
 			await gate;
-			return { path: "/pending", isGitWorktree: true, created: fresh };
+			return {
+				path: "/pending",
+				isGitWorktree: true,
+				finishSetup: fresh ? vi.fn() : undefined,
+			};
 		});
 		const pending = edgeWorker.handleWebhook(
 			fresh ? createdWebhook() : promptedWebhook("resume"),
@@ -412,6 +416,37 @@ Resolve the pull request merge conflicts.
 		expect(activities.at(-1)?.body).toContain("Stopped");
 	});
 
+	it("does not lose a creation queued behind a premature prompt", async () => {
+		setup([repo()]);
+		await Promise.all([
+			edgeWorker.handleWebhook(promptedWebhook("too early"), []),
+			edgeWorker.handleWebhook(createdWebhook(), [repo()]),
+		]);
+		expect(startRunner).toHaveBeenCalledTimes(1);
+	});
+	it("accepts a new prompt while the stopped resume drains", async () => {
+		setup([repo()]);
+		await edgeWorker.handleWebhook(createdWebhook(), [repo()]);
+		startRunner.mockClear();
+		const checkout = vi.mocked(checkoutLinearPullRequest);
+		checkout.mockClear();
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		checkout.mockImplementationOnce(async () => {
+			await gate;
+			return { path: "/existing", isGitWorktree: true, finishSetup: undefined };
+		});
+		const pending = edgeWorker.handleWebhook(promptedWebhook("cancel me"), []);
+		await vi.waitFor(() => expect(checkout).toHaveBeenCalled());
+		await edgeWorker.handleWebhook(promptedWebhook("", "stop"), []);
+		const next = edgeWorker.handleWebhook(promptedWebhook("retry now"), []);
+		release();
+		await Promise.all([pending, next]);
+		expect(startRunner).toHaveBeenCalledTimes(1);
+		expect(startRunner.mock.calls[0][3]).toContain("retry now");
+	});
 	it("serializes simultaneous resumes and starts a streaming runner only once", async () => {
 		setup([repo()]);
 		await edgeWorker.handleWebhook(createdWebhook(), [repo()]);

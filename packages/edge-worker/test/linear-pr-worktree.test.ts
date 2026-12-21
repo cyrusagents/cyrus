@@ -36,17 +36,33 @@ it("checks out only the fetched PR head on a fresh clone and preserves local cha
 		expect(git(workspace.path, "rev-parse", "HEAD")).toBe(pr.headSha);
 		expect(git(workspace.path, "branch", "--show-current")).toBe(pr.headRef);
 		expect(git(repositoryPath, "branch", "--show-current")).toBe("main");
-		expect(workspace.created).toBe(true);
+		expect(workspace.finishSetup).toBeDefined();
+		// Simulate Stop between checkout and setup, then retry in a new session.
+		const retry = await checkoutLinearPullRequest(repo, pr);
+		expect(retry.finishSetup).toBeDefined();
+		const generated = join(retry.path, "setup.log");
+		writeFileSync(generated, "initialized");
+		await retry.finishSetup?.();
+		expect(
+			(await checkoutLinearPullRequest(repo, pr)).finishSetup,
+		).toBeUndefined();
+		writeFileSync(generated, "edited later");
+		await expect(checkoutLinearPullRequest(repo, pr)).rejects.toThrow(
+			"Worktree changed",
+		);
+		rmSync(generated);
 		git(source, "commit", "--allow-empty", "-m", "advance");
 		pr.headSha = git(source, "rev-parse", "HEAD");
 		expect(
-			(await checkoutLinearPullRequest(repo, pr, workspace.path)).created,
-		).toBe(false);
+			(await checkoutLinearPullRequest(repo, pr, workspace.path)).finishSetup,
+		).toBeUndefined();
 		expect(git(workspace.path, "rev-parse", "HEAD")).toBe(pr.headSha);
 		git(repositoryPath, "worktree", "remove", workspace.path);
 		git(source, "commit", "--allow-empty", "-m", "advance again");
 		pr.headSha = git(source, "rev-parse", "HEAD");
-		expect((await checkoutLinearPullRequest(repo, pr)).created).toBe(true);
+		expect(
+			(await checkoutLinearPullRequest(repo, pr)).finishSetup,
+		).toBeDefined();
 		expect(git(workspace.path, "rev-parse", "HEAD")).toBe(pr.headSha);
 		git(
 			workspace.path,

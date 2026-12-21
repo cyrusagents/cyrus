@@ -11,3 +11,7 @@ Runtime commit `f142455dc0749c922a12ab93c8b10161385cf881`. Built with `pnpm buil
 ## Limits
 
 The drives used temporary repositories, fixture CLIs, a recording Linear tracker and a recording runner boundary. No live provider, renderer, model or customer workspace was exercised. Streaming and stop behavior were verified in worker tests with controlled runners.
+
+## Cancellation and retry regression
+
+The revised forge drive pauses the SSH stand-in during a real Git fetch and sends Stop before allowing checkout to finish. For GitHub, Cursor Origin and GitLab, Git retained the worktree and the cancelled session started no runner. A second session reused the checkout, copied the ignored file and ran setup exactly once. Its follow-up succeeded even with the unignored marker left by setup. The focused suite now passes 109 tests, including out-of-order creation, immediate retry after Stop and refusal of subsequent local edits.

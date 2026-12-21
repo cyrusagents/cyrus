@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { realpath } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { promisify } from "node:util";
 import { CheckoutFailure } from "./linear-pr-failure.js";
@@ -9,6 +10,31 @@ import {
 } from "./linear-pull-request-session.js";
 
 const run = promisify(execFile);
+
+// Setup may generate unignored files. Remember only a fingerprint of the
+// resulting changes, never the file contents. Any later edits still block reuse.
+async function setupFingerprint(cwd: string) {
+	const { stdout } = await run(
+		"git",
+		["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
+		{ cwd, timeout: 30000 },
+	);
+	if (!stdout) return "clean";
+	const hash = createHash("sha256").update(stdout);
+	for (const record of stdout.split("\0")) {
+		if (!record) continue;
+		const stat = await lstat(join(cwd, record.slice(3)), {
+			bigint: true,
+		}).catch((error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return null;
+			throw error;
+		});
+		hash.update(
+			stat ? `:${stat.ino}:${stat.ctimeNs}:${stat.size}` : ":missing",
+		);
+	}
+	return hash.digest("hex");
+}
 
 // The issue worktree helper may create a new branch off the default branch.
 // An existing PR must start at its exact remote commit, even on a fresh clone.
@@ -93,11 +119,25 @@ export async function checkoutLinearPullRequest(
 			...(local ? [path, branch] : ["--track", "-b", branch, path, remote]),
 		);
 	}
+	// Git removes this private metadata directory with the linked worktree.
+	// Leave unrelated existing worktrees alone. A pending marker survives Stop
+	// and process restarts until both setup stages have returned.
+	const marker = join(
+		await git(path, "rev-parse", "--absolute-git-dir"),
+		"cyrus-linear-pr-setup",
+	);
+	if (!active) await writeFile(marker, "pending", { flag: "wx" });
+	const baseline = await readFile(marker, "utf8").catch(
+		(error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return null;
+			throw error;
+		},
+	);
 	const ensureClean = async () => {
-		if (
-			(await git(path, "symbolic-ref", "HEAD")) !== ref ||
-			(await git(path, "status", "--porcelain"))
-		)
+		if ((await git(path, "symbolic-ref", "HEAD")) !== ref)
+			throw new CheckoutFailure("Worktree changed");
+		const current = await setupFingerprint(path);
+		if (current !== "clean" && current !== baseline)
 			throw new CheckoutFailure("Worktree changed");
 	};
 	await ensureClean();
@@ -116,5 +156,12 @@ export async function checkoutLinearPullRequest(
 		if ((await git(path, "rev-parse", "HEAD")) !== pr.headSha)
 			throw new CheckoutFailure("Worktree changed");
 	}
-	return { path, isGitWorktree: true, created: !active };
+	const finishSetup =
+		baseline === "pending"
+			? async () => {
+					await writeFile(`${marker}.tmp`, await setupFingerprint(path));
+					await rename(`${marker}.tmp`, marker);
+				}
+			: undefined;
+	return { path, isGitWorktree: true, finishSetup };
 }
