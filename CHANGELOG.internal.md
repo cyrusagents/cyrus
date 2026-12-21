@@ -4,6 +4,8 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+## [0.2.89] - 2026-12-21
+
 ### Fixed
 
 - Updated the CLI's Vite test dependency to 8.3.7 to address Dependabot alert #214. Removed the PostCSS override because Vite now requires a version above that floor. ([SEC2-20](https://linear.app/cyrusai/issue/SEC2-20/cyrusagentscyrus-security-patch-for-alert-214), [#1667](https://github.com/cyrusagents/cyrus/pull/1667))
