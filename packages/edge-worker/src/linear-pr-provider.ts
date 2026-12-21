@@ -24,27 +24,18 @@ export async function readLinearPullRequest(
 		const metadata = await readPullRequestWithCli(pr.fullName, pr.number);
 		if (metadata) return validatePullRequestMetadata(pr, metadata);
 	}
-	try {
-		const response = await fetch(
-			`https://api.github.com/repos/${pr.owner}/${pr.repo}/pulls/${pr.number}`,
-			{ headers, signal: AbortSignal.timeout(10000) },
-		);
-		if (!response.ok) {
-			return {
-				ok: false,
-				reason: `GitHub returned HTTP ${response.status} for ${pr.url}. Check that Cyrus's GitHub access covers ${pr.fullName}`,
-			};
-		}
-		return validatePullRequestMetadata(
-			pr,
-			(await response.json()) as GitHubPullRequestMetadata,
-		);
-	} catch {
-		return {
-			ok: false,
-			reason: `could not reach GitHub to read ${pr.url} due to a network error`,
-		};
-	}
+	const response = await fetch(
+		`https://api.github.com/repos/${pr.owner}/${pr.repo}/pulls/${pr.number}`,
+		{ headers, signal: AbortSignal.timeout(10000) },
+	);
+	if (!response.ok)
+		throw Object.assign(new Error("Provider lookup failed"), {
+			status: response.status,
+		});
+	return validatePullRequestMetadata(
+		pr,
+		(await response.json()) as GitHubPullRequestMetadata,
+	);
 }
 // Self-hosted runners may only have a signed-in GitHub CLI. Let gh handle
 // credentials privately and only ever query github.com.
@@ -71,55 +62,47 @@ async function readOtherProvider(
 ): Promise<PullRequestValidation> {
 	const mismatch = {
 		ok: false,
+		invalidResponse: true,
 		reason: "The provider returned a different repository or pull request",
 	} as const;
-	try {
-		if (pr.provider === "origin") {
-			const { stdout } = await run(
-				"origin",
-				["api", `/repos/${pr.owner}/${pr.repo}/pulls/${pr.number}`],
-				{ timeout: 10000 },
-			);
-			const data = JSON.parse(stdout);
-			if (String(data.number) !== String(pr.number) || data.webUrl !== pr.url)
-				return mismatch;
-			if (data.state !== "open")
-				return { ok: false, reason: "The Origin pull request is not open" };
-			return validateBranches(
-				data.head?.ref,
-				data.base?.ref,
-				data.head?.sha,
-				data.title,
-			);
-		}
-		const path = `projects/${encodeURIComponent(`${pr.owner}/${pr.repo}`)}/merge_requests/${pr.number}`;
-		const data = await readGitLab(pr.host, path);
-		if (data.iid !== pr.number || data.web_url !== pr.url) return mismatch;
-		if (data.state !== "opened")
-			return { ok: false, reason: "The GitLab merge request is not open" };
-		if (
-			!Number.isSafeInteger(data.source_project_id) ||
-			data.source_project_id !== data.target_project_id
-		)
-			return {
-				ok: false,
-				reason: "Only same-project GitLab merge requests are supported",
-			};
+
+	if (pr.provider === "origin") {
+		const { stdout } = await run(
+			"origin",
+			["api", `/repos/${pr.owner}/${pr.repo}/pulls/${pr.number}`],
+			{ timeout: 10000 },
+		);
+		const data = JSON.parse(stdout);
+		if (String(data.number) !== String(pr.number) || data.webUrl !== pr.url)
+			return mismatch;
+		if (data.state !== "open")
+			return { ok: false, reason: "The Origin pull request is not open" };
 		return validateBranches(
-			data.source_branch,
-			data.target_branch,
-			data.sha,
+			data.head?.ref,
+			data.base?.ref,
+			data.head?.sha,
 			data.title,
 		);
-	} catch {
+	}
+	const path = `projects/${encodeURIComponent(`${pr.owner}/${pr.repo}`)}/merge_requests/${pr.number}`;
+	const data = await readGitLab(pr.host, path);
+	if (data.iid !== pr.number || data.web_url !== pr.url) return mismatch;
+	if (data.state !== "opened")
+		return { ok: false, reason: "The GitLab merge request is not open" };
+	if (
+		!Number.isSafeInteger(data.source_project_id) ||
+		data.source_project_id !== data.target_project_id
+	)
 		return {
 			ok: false,
-			reason:
-				pr.provider === "origin"
-					? "Could not read the Origin pull request. Install the Origin CLI and run origin auth login on the runner"
-					: "Could not read the GitLab merge request. Check glab authentication for the repository host on the runner",
+			reason: "Only same-project GitLab merge requests are supported",
 		};
-	}
+	return validateBranches(
+		data.source_branch,
+		data.target_branch,
+		data.sha,
+		data.title,
+	);
 }
 
 async function readGitLab(host: string, path: string) {
@@ -130,7 +113,10 @@ async function readGitLab(host: string, path: string) {
 			signal: AbortSignal.timeout(10000),
 			redirect: "error",
 		});
-		if (!response.ok) throw new Error("GitLab lookup failed");
+		if (!response.ok)
+			throw Object.assign(new Error("Provider lookup failed"), {
+				status: response.status,
+			});
 		return response.json();
 	}
 	const env = { ...process.env };

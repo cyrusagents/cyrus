@@ -33,6 +33,33 @@ export interface LinearPullRequestBinding extends LinearPullRequestRef {
  * pull request rather than an issue, otherwise null.
  */
 export function getLinearPullRequestId(webhook: unknown): string | null {
+	const ids = reviewIds(webhook);
+	return ids?.size === 1 ? [...ids][0]! : null;
+}
+
+export function hasReviewContext(webhook: unknown) {
+	const ids = reviewIds(webhook);
+	return (
+		!!ids &&
+		(ids.size > 0 ||
+			hasReviewMarker(webhook) ||
+			/<(?:pull|merge)-request(?:-context)?[ >]/.test(
+				getPromptContext(webhook) ?? "",
+			))
+	);
+}
+function hasReviewMarker(webhook: unknown) {
+	const context = (webhook as { agentSession?: { context?: unknown } })
+		?.agentSession?.context;
+	return (
+		Array.isArray(context) &&
+		context.some(
+			(entry) =>
+				entry?.type === "PullRequest" || entry?.type === "MergeRequest",
+		)
+	);
+}
+function reviewIds(webhook: unknown) {
 	const w = webhook as {
 		pullRequestId?: unknown;
 		mergeRequestId?: unknown;
@@ -69,8 +96,7 @@ export function getLinearPullRequestId(webhook: unknown): string | null {
 			}
 		}
 	}
-	// Disagreeing PR ids are ambiguous; refuse rather than guess.
-	return candidates.size === 1 ? [...candidates][0]! : null;
+	return candidates;
 }
 
 export function getPromptContext(webhook: unknown): string | undefined {
@@ -254,7 +280,7 @@ export type PullRequestValidation =
 			baseRef: string;
 			title: string;
 	  }
-	| { ok: false; reason: string };
+	| { ok: false; invalidResponse?: boolean; reason: string };
 
 /**
  * Validate current GitHub metadata: open, same-repository head and base
@@ -310,6 +336,7 @@ export function validateBranches(
 	) {
 		return {
 			ok: false,
+			invalidResponse: true,
 			reason: "The pull request has ambiguous head/base branches",
 		};
 	}
@@ -317,6 +344,7 @@ export function validateBranches(
 	if (typeof headSha !== "string" || !/^[0-9a-f]{40}$/.test(headSha))
 		return {
 			ok: false,
+			invalidResponse: true,
 			reason: "The provider did not provide a valid PR head commit",
 		};
 	return {

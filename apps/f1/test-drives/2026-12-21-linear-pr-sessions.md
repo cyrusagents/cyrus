@@ -22,3 +22,7 @@ All four steps passed with Codex. The worker was restored, the PR closed without
 After building, run `node apps/f1/linear-forge-drive.mjs` on macOS or Linux. All three cases passed. Each creates a local upstream repository and feeds a structured Linear session and a follow-up without prompt context to EdgeWorker. The provider CLIs return fixtures based on the GitHub, GitLab and Origin APIs. An isolated SSH stand-in runs git-upload-pack locally. Real Git fetch, head checks, worktree creation, provider binding and continuation run up to a recording runner. The original checkout remains on main.
 
 The earlier live test used GitHub. The GitLab and Origin fixtures adapt its Linear envelope and do not establish what those integrations deliver in a live workspace. No real GitLab or Origin accounts, model, or push were used in this drive.
+
+## Failure handling
+
+Run `pnpm --filter cyrus-edge-worker test:run linear-pr- linear-pull-request-session`. The 44 focused tests include an injected GitLab 403, conflicting IDs, a full disk during checkout and resume, thrown exceptions, and failed Linear activity delivery. A recording error reporter verifies that diagnostics reach the runtime reporter without the raw error, stderr or command. No live Sentry or customer events were generated for these checks.

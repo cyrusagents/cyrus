@@ -180,12 +180,19 @@ import { GitHubCiRouter } from "./GitHubCiRouter.js";
 import { GitHubFollowThroughRouter } from "./GitHubFollowThroughRouter.js";
 import { GitService } from "./GitService.js";
 import { GlobalSessionRegistry } from "./GlobalSessionRegistry.js";
+import {
+	checkoutAdvice,
+	lookupAdvice,
+	ReviewFailure,
+	reportPRFailure,
+} from "./linear-pr-failure.js";
 import { readLinearPullRequest } from "./linear-pr-provider.js";
 import { checkoutLinearPullRequest } from "./linear-pr-worktree.js";
 import {
 	extractCanonicalPullRequest,
 	getLinearPullRequestId,
 	getPromptContext,
+	hasReviewContext,
 	type LinearPullRequestBinding,
 	type LinearPullRequestRef,
 	matchesRepository,
@@ -3749,7 +3756,10 @@ ${taskSection}`;
 		});
 
 		// Log verbose webhook info if enabled
-		if (process.env.CYRUS_WEBHOOK_DEBUG === "true") {
+		if (
+			process.env.CYRUS_WEBHOOK_DEBUG === "true" &&
+			!hasReviewContext(webhook)
+		) {
 			this.logger.debug(
 				`Full webhook payload:`,
 				JSON.stringify(webhook, null, 2),
@@ -3757,6 +3767,25 @@ ${taskSection}`;
 		}
 
 		try {
+			if (
+				(isAgentSessionCreatedWebhook(webhook) ||
+					isAgentSessionPromptedWebhook(webhook)) &&
+				hasReviewContext(webhook) &&
+				(!getLinearPullRequestId(webhook) ||
+					!webhook.agentSession?.id ||
+					!webhook.organizationId) &&
+				!(
+					isAgentSessionPromptedWebhook(webhook) &&
+					webhook.agentActivity?.signal === "stop"
+				)
+			) {
+				await this.reportReviewWebhookFailure(
+					webhook,
+					"context",
+					new ReviewFailure("invalid context"),
+				);
+				return;
+			}
 			// Route to specific webhook handlers based on webhook type
 			// NOTE: Traditional webhooks (assigned, comment) are disabled in favor of agent session events
 			if (isIssueAssignedWebhook(webhook)) {
@@ -3794,6 +3823,20 @@ ${taskSection}`;
 				}
 			}
 		} catch (error) {
+			if (
+				(isAgentSessionCreatedWebhook(webhook) ||
+					isAgentSessionPromptedWebhook(webhook)) &&
+				(hasReviewContext(webhook) ||
+					this.agentSessionManager.getSession(webhook.agentSession?.id)
+						?.metadata?.linearPullRequest)
+			) {
+				await this.reportReviewWebhookFailure(
+					webhook,
+					webhook.action === "created" ? "create" : "resume",
+					error,
+				);
+				return;
+			}
 			this.logger.error(
 				`Failed to process webhook: ${(webhook as any).action}`,
 				error,
@@ -4839,37 +4882,94 @@ ${taskSection}`;
 	// ============================================================================
 	// Linear can start agent sessions from a PullRequest surface (e.g. "Fix
 	// conflicts with agent"). These webhooks have no issue; the PR is identified
-	// by structured promptContext and validated against current GitHub metadata.
+	// by structured promptContext and validated against current provider metadata.
 	// ============================================================================
 
+	private async reportReviewWebhookFailure(
+		webhook: AgentSessionCreatedWebhook | AgentSessionPromptedWebhook,
+		stage: "context" | "create" | "resume",
+		error: unknown,
+	) {
+		const sessionId = webhook.agentSession?.id;
+		const id = getLinearPullRequestId(webhook);
+		const target = id
+			? extractCanonicalPullRequest(getPromptContext(webhook), id)
+			: null;
+		const provider = target?.ok
+			? target.pr.provider
+			: this.agentSessionManager.getSession(sessionId)?.metadata
+					?.linearPullRequest?.provider;
+		reportPRFailure(
+			this.logger,
+			sessionId ?? "unknown",
+			provider ?? "unknown",
+			stage,
+			error,
+		);
+		if (sessionId && webhook.organizationId)
+			await this.postLinearPullRequestActivity(
+				webhook.organizationId,
+				sessionId,
+				"error",
+				stage === "context"
+					? "I couldn't identify a single review. Start a new session from the pull request or merge request in Linear."
+					: "Cyrus hit an unexpected error handling this review. Retry from Linear. If it happens again, share this session link with support.",
+			);
+	}
 	private async postLinearPullRequestActivity(
 		linearWorkspaceId: string,
 		agentSessionId: string,
 		type: "thought" | "response" | "error",
 		body: string,
+		provider?: LinearPullRequestRef["provider"],
 	): Promise<void> {
 		const issueTracker = this.issueTrackers.get(linearWorkspaceId);
-		if (!issueTracker) {
-			this.logger.warn(
-				`No issue tracker for workspace ${linearWorkspaceId}; cannot post PR session ${type}: ${body}`,
+		// The shared poster logs raw service errors and returns null on both
+		// rejection and success without an ID. Check the result here instead.
+		try {
+			if (!issueTracker) throw new ReviewFailure("tracker missing");
+			const result = await issueTracker.createAgentActivity({
+				agentSessionId,
+				content: { type, body },
+			});
+			if (!result.success) throw new ReviewFailure("activity rejected");
+			if (result.agentActivity) await result.agentActivity;
+		} catch (error) {
+			reportPRFailure(
+				this.logger,
+				agentSessionId,
+				provider ??
+					this.agentSessionManager.getSession(agentSessionId)?.metadata
+						?.linearPullRequest?.provider ??
+					"unknown",
+				"activity",
+				error,
 			);
-			return;
 		}
-		await this.postActivityDirect(
-			issueTracker,
-			{ agentSessionId, content: { type, body } },
-			`linear PR session ${type}`,
-		);
 	}
 
-	/** Fetch current GitHub metadata for a PR and validate it. */
 	private async fetchAndValidateLinearPullRequest(
 		repository: RepositoryConfig,
 		pr: LinearPullRequestRef,
+		sessionId: string,
 	): Promise<PullRequestValidation> {
-		return readLinearPullRequest(pr, () =>
-			this.resolveGitHubToken(undefined, repository),
-		);
+		try {
+			const result = await readLinearPullRequest(pr, () =>
+				this.resolveGitHubToken(undefined, repository),
+			);
+			if (!result.ok && result.invalidResponse)
+				reportPRFailure(
+					this.logger,
+					sessionId,
+					pr.provider,
+					"lookup",
+					new ReviewFailure("invalid provider response"),
+				);
+			return result;
+		} catch (error) {
+			reportPRFailure(this.logger, sessionId, pr.provider, "lookup", error);
+			return { ok: false, reason: lookupAdvice(pr.provider, error) };
+		}
 	}
 
 	private readonly startingLinearPRs = new Set<string>();
@@ -4881,13 +4981,18 @@ ${taskSection}`;
 		const agentSessionId = webhook.agentSession.id;
 		const linearWorkspaceId = webhook.organizationId;
 		const log = this.logger.withContext({ sessionId: agentSessionId });
+		const canonical = extractCanonicalPullRequest(
+			getPromptContext(webhook),
+			linearPullRequestId,
+		);
+		const provider = canonical.ok ? canonical.pr.provider : undefined;
 		const fail = async (reason: string) => {
-			log.warn(`Linear PR session not started: ${reason}`);
 			await this.postLinearPullRequestActivity(
 				linearWorkspaceId,
 				agentSessionId,
 				"error",
 				`I can't start work on this pull request: ${reason}.`,
+				provider,
 			);
 		};
 
@@ -4901,13 +5006,17 @@ ${taskSection}`;
 			agentSessionId,
 			"thought",
 			"Received your request. Checking the pull request before starting…",
+			provider,
 		);
 
-		const canonical = extractCanonicalPullRequest(
-			getPromptContext(webhook),
-			linearPullRequestId,
-		);
 		if (!canonical.ok) {
+			reportPRFailure(
+				this.logger,
+				agentSessionId,
+				"unknown",
+				"context",
+				new ReviewFailure("invalid context"),
+			);
 			await fail(
 				`${canonical.reason}. Please start the session again from the pull request in Linear`,
 			);
@@ -4946,6 +5055,7 @@ ${taskSection}`;
 		const validation = await this.fetchAndValidateLinearPullRequest(
 			repository,
 			pr,
+			agentSessionId,
 		);
 		if (!validation.ok) {
 			await fail(validation.reason);
@@ -4970,13 +5080,26 @@ ${taskSection}`;
 			);
 			return;
 		}
-		const workspace = await checkoutLinearPullRequest(repository, {
-			...pr,
-			...validation,
-		}).catch(() => null);
-		if (!workspace) {
-			await fail(
-				`I couldn't create a worktree for branch \`${validation.headRef}\` of ${pr.fullName}. Check that origin matches the configured repository and the branch is clean and available`,
+		let workspace: Awaited<ReturnType<typeof checkoutLinearPullRequest>>;
+		try {
+			workspace = await checkoutLinearPullRequest(repository, {
+				...pr,
+				...validation,
+			});
+		} catch (error) {
+			reportPRFailure(
+				this.logger,
+				agentSessionId,
+				pr.provider,
+				"checkout",
+				error,
+			);
+			await this.postLinearPullRequestActivity(
+				linearWorkspaceId,
+				agentSessionId,
+				"error",
+				checkoutAdvice(error),
+				pr.provider,
 			);
 			return;
 		}
@@ -5094,7 +5217,12 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 		}
 
 		const body = webhook.agentActivity?.content?.body?.trim() || "";
-		if (!body) return;
+		if (!body) {
+			await fail(
+				"I received an empty message. Please resend your request in Linear.",
+			);
+			return;
+		}
 
 		const activitySink = this.getActivitySinkForRepo(repository.id);
 		if (activitySink) {
@@ -5111,9 +5239,12 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 				existingRunner.addStreamMessage(body);
 				return;
 			} catch (error) {
-				this.logger.warn(
-					`Streaming rejected for PR session ${agentSessionId}; resuming`,
-					{ error: error instanceof Error ? error.message : String(error) },
+				reportPRFailure(
+					this.logger,
+					agentSessionId,
+					binding.provider,
+					"stream",
+					error,
 				);
 			}
 		}
@@ -5127,6 +5258,7 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 		const validation = await this.fetchAndValidateLinearPullRequest(
 			repository,
 			binding,
+			agentSessionId,
 		);
 		if (!validation.ok) {
 			await fail(`I can't continue: ${validation.reason}.`);
@@ -5150,10 +5282,15 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 				{ ...binding, ...validation },
 				session.workspace.path,
 			);
-		} catch {
-			await fail(
-				"The PR worktree has changed. Check the branch and local changes before retrying.",
+		} catch (error) {
+			reportPRFailure(
+				this.logger,
+				agentSessionId,
+				binding.provider,
+				"checkout",
+				error,
 			);
+			await fail(checkoutAdvice(error));
 			return;
 		}
 		binding.baseRef = validation.baseRef;
@@ -5241,9 +5378,12 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 			runner
 				.start(prompt)
 				.catch(async (error: unknown) => {
-					this.logger.error(
-						`Linear PR session ${sessionId} failed`,
-						error instanceof Error ? error : new Error(String(error)),
+					reportPRFailure(
+						this.logger,
+						sessionId,
+						binding.provider,
+						"run",
+						error,
 					);
 					await this.postLinearPullRequestActivity(
 						linearWorkspaceId,
@@ -5256,10 +5396,7 @@ ${request.trim() || "(No instructions supplied. Ask for clarification before mak
 					void this.savePersistedState();
 				});
 		} catch (error) {
-			this.logger.error(
-				`Failed to start Linear PR session ${sessionId}`,
-				error instanceof Error ? error : new Error(String(error)),
-			);
+			reportPRFailure(this.logger, sessionId, binding.provider, "start", error);
 			await this.postLinearPullRequestActivity(
 				linearWorkspaceId,
 				sessionId,

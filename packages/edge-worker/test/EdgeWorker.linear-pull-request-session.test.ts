@@ -410,4 +410,144 @@ Resolve the pull request merge conflicts.
 		).toHaveBeenCalledWith(SESSION_ID);
 		expect(startRunner).not.toHaveBeenCalled();
 	});
+	it("refuses conflicting PR ids with an explicit error", async () => {
+		setup([repo()]);
+		const event = createdWebhook();
+		event.agentSession.pullRequestId = "different";
+		await edgeWorker.handleWebhook(event, edgeWorker.config.repositories);
+		expect(activities).toEqual([
+			{ type: "error", body: expect.stringContaining("single review") },
+		]);
+		expect(startRunner).not.toHaveBeenCalled();
+	});
+	it("reports a GitLab 403 without exposing response contents", async () => {
+		setup([
+			repo({ githubUrl: undefined, gitlabUrl: "https://gitlab.com/acme/app" }),
+		]);
+		edgeWorker.fetchAndValidateLinearPullRequest.mockRestore();
+		const log = vi.spyOn(edgeWorker.logger, "error");
+		vi.stubEnv("GITLAB_ACCESS_TOKEN", "private-test-key");
+		vi.stubGlobal(
+			"fetch",
+			vi
+				.fn()
+				.mockResolvedValue(
+					new Response("private-test-response", { status: 403 }),
+				),
+		);
+		try {
+			await edgeWorker.handleWebhook(
+				createdWebhook(
+					realPromptContext.replace(
+						"https://github.com/cyrusagents/cyrus-hosted/pull/1642",
+						"https://gitlab.com/acme/app/-/merge_requests/1642",
+					),
+				),
+				edgeWorker.config.repositories,
+			);
+			expect(activities.at(-1)?.body).toContain("HTTP 403");
+			expect(log).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({
+					stage: "lookup",
+					sessionId: SESSION_ID,
+					provider: "gitlab",
+					reason: "HTTP 403",
+				}),
+			);
+			expect(JSON.stringify([activities, log.mock.calls])).not.toContain(
+				"private-test",
+			);
+			expect(startRunner).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+			vi.unstubAllEnvs();
+		}
+	});
+	it("explains a checkout failure on creation and on resume", async () => {
+		setup([repo()]);
+		const log = vi.spyOn(edgeWorker.logger, "error");
+		const error = Object.assign(new Error("private-test"), {
+			code: "ENOSPC",
+			stderr: "private-test",
+		});
+		vi.mocked(checkoutLinearPullRequest).mockRejectedValueOnce(error);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		expect(activities.at(-1)?.body).toContain("disk space");
+		expect(startRunner).not.toHaveBeenCalled();
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		vi.mocked(checkoutLinearPullRequest).mockRejectedValueOnce(error);
+		await edgeWorker.handleWebhook(promptedWebhook("continue"), []);
+		expect(activities.at(-1)?.body).toContain("disk space");
+		expect(startRunner).toHaveBeenCalledTimes(1);
+		expect(log).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({
+				stage: "checkout",
+				sessionId: SESSION_ID,
+				provider: "github",
+				reason: "ENOSPC",
+			}),
+		);
+		expect(JSON.stringify([log.mock.calls, activities])).not.toContain(
+			"private-test",
+		);
+	});
+	it("contains an unexpected bug and releases the in-flight lock", async () => {
+		setup([repo()]);
+		const log = vi.spyOn(edgeWorker.logger, "error");
+		edgeWorker.fetchAndValidateLinearPullRequest.mockRejectedValueOnce(
+			new TypeError("private-test"),
+		);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		expect(activities.at(-1)?.body).toContain("unexpected error");
+		expect(log).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({
+				stage: "create",
+				provider: "github",
+				reason: "TypeError",
+			}),
+		);
+		expect(JSON.stringify([log.mock.calls, activities])).not.toContain(
+			"private-test",
+		);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		expect(startRunner).toHaveBeenCalledTimes(1);
+	});
+	it("records a failed Linear reply once without logging raw SDK errors", async () => {
+		setup([repo()]);
+		edgeWorker.postLinearPullRequestActivity.mockRestore();
+		const log = vi.spyOn(edgeWorker.logger, "error");
+		const createAgentActivity = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("private-test"))
+			.mockResolvedValueOnce({ success: false });
+		edgeWorker.issueTrackers.set("ws", { createAgentActivity });
+		await edgeWorker.handleWebhook(createdWebhook(), []);
+		expect(createAgentActivity).toHaveBeenCalledTimes(2);
+		expect(log).toHaveBeenCalledTimes(2);
+		expect(log).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({
+				stage: "activity",
+				provider: "github",
+				sessionId: SESSION_ID,
+				reason: "activity rejected",
+			}),
+		);
+		expect(JSON.stringify(log.mock.calls)).not.toContain("private-test");
+	});
 });

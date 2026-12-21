@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { promisify } from "node:util";
+import { CheckoutFailure } from "./linear-pr-failure.js";
 import {
 	type LinearPullRequestRef,
 	matchesRemote,
@@ -35,14 +36,14 @@ export async function checkoutLinearPullRequest(
 		!matchesRemote(await git(root, "remote", "get-url", "origin"), pr) ||
 		!matchesRemote(pushUrls, pr)
 	)
-		throw new Error("Unexpected origin");
+		throw new CheckoutFailure("Unexpected origin");
 	const branch = pr.headRef;
 	await git(root, "check-ref-format", "--branch", branch);
 	const ref = `refs/heads/${branch}`;
 	const remote = `refs/remotes/origin/${branch}`;
 	await git(root, "fetch", "--no-tags", "origin", `${ref}:${remote}`);
 	if ((await git(root, "rev-parse", remote)) !== pr.headSha)
-		throw new Error("PR head changed");
+		throw new CheckoutFailure("PR head changed");
 	let path =
 		existingPath ??
 		join(
@@ -63,10 +64,10 @@ export async function checkoutLinearPullRequest(
 			actual === (await realpath(root)) ||
 			(existingPath && actual !== (await realpath(existingPath)))
 		)
-			throw new Error("Branch already in use");
+			throw new CheckoutFailure("Branch already in use");
 		path = active;
 	} else if (existingPath) {
-		throw new Error("Missing worktree");
+		throw new CheckoutFailure("Missing worktree");
 	} else {
 		const local = await git(
 			root,
@@ -74,7 +75,8 @@ export async function checkoutLinearPullRequest(
 			"--format=%(objectname)",
 			ref,
 		);
-		if (local && local !== pr.headSha) throw new Error("Local branch diverged");
+		if (local && local !== pr.headSha)
+			throw new CheckoutFailure("Local branch diverged");
 		await git(
 			root,
 			"worktree",
@@ -87,6 +89,6 @@ export async function checkoutLinearPullRequest(
 		(await git(path, "rev-parse", "HEAD")) !== pr.headSha ||
 		(await git(path, "status", "--porcelain"))
 	)
-		throw new Error("Worktree changed");
+		throw new CheckoutFailure("Worktree changed");
 	return { path, isGitWorktree: true };
 }
