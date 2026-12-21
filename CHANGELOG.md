@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Cyrus responds to sessions started from a pull request in Linear, including “Fix conflicts with agent”, even without a linked issue.
+
 ## [0.2.88] - 2026-12-15
 
 ### Changed

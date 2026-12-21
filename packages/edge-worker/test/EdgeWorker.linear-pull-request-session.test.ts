@@ -1,0 +1,369 @@
+import { checkoutLinearPullRequest } from "../src/linear-pr-worktree.js";
+
+vi.mock("../src/linear-pr-worktree.js");
+
+import { LinearClient } from "@linear/sdk";
+import { LinearEventTransport } from "cyrus-linear-event-transport";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AgentSessionManager } from "../src/AgentSessionManager.js";
+import { EdgeWorker } from "../src/EdgeWorker.js";
+import { SharedApplicationServer } from "../src/SharedApplicationServer.js";
+import type { EdgeWorkerConfig, RepositoryConfig } from "../src/types.js";
+import { realPromptContext } from "./fixtures/linear-pull-request-context.js";
+import { TEST_CYRUS_HOME } from "./test-dirs.js";
+
+vi.mock("fs/promises");
+vi.mock("@linear/sdk");
+vi.mock("cyrus-linear-event-transport");
+vi.mock("../src/AgentSessionManager.js");
+vi.mock("../src/SharedApplicationServer.js");
+vi.mock("cyrus-core", async (importOriginal) => {
+	const actual = (await importOriginal()) as any;
+	return {
+		...actual,
+		PersistenceManager: vi.fn().mockImplementation(function () {
+			return {
+				loadEdgeWorkerState: vi.fn().mockResolvedValue(null),
+				saveEdgeWorkerState: vi.fn().mockResolvedValue(undefined),
+			};
+		}),
+	};
+});
+
+const PR_ID = "11111111-2222-4333-8444-555555555555";
+const SESSION_ID = "agent-session-1";
+
+describe("EdgeWorker - issue-less Linear PullRequest sessions", () => {
+	let edgeWorker: any;
+	let sessions: Map<string, any>;
+	let activities: Array<{ type: string; body: string }>;
+	let startRunner: any;
+
+	const repo = (over: Partial<RepositoryConfig> = {}): RepositoryConfig => ({
+		id: "hosted",
+		name: "cyrus-hosted",
+		repositoryPath: "/test/repo",
+		workspaceBaseDir: "/test/workspaces",
+		baseBranch: "main",
+		linearWorkspaceId: "ws",
+		githubUrl: "https://github.com/cyrusagents/cyrus-hosted",
+		isActive: true,
+		...over,
+	});
+
+	const createdWebhook = (
+		promptContext: string | undefined = realPromptContext,
+	) => ({
+		type: "AgentSessionEvent",
+		action: "created",
+		organizationId: "ws",
+		createdAt: "2026-12-20T00:00:00Z",
+		pullRequestId: PR_ID,
+		promptContext,
+		agentActivity: {
+			content: {
+				type: "prompt",
+				body: "Resolve the pull request merge conflicts.",
+			},
+		},
+		agentSession: {
+			id: SESSION_ID,
+			creatorId: "user-1",
+			creator: { id: "user-1", name: "Test User" },
+			pullRequestId: PR_ID,
+			context: [{ type: "PullRequest", id: PR_ID }],
+		},
+	});
+
+	const promptedWebhook = (body: string, signal?: string) => ({
+		type: "AgentSessionEvent",
+		action: "prompted",
+		organizationId: "ws",
+		createdAt: "2026-12-20T00:00:00Z",
+		agentActivity: { signal, content: { type: "prompt", body } },
+		agentSession: {
+			id: SESSION_ID,
+			creator: { id: "user-1", name: "Test User" },
+			pullRequestId: PR_ID,
+			context: [{ type: "PullRequest", id: PR_ID }],
+		},
+	});
+
+	const setup = (repositories: RepositoryConfig[]) => {
+		const config: EdgeWorkerConfig = {
+			proxyUrl: "http://localhost:3000",
+			cyrusHome: TEST_CYRUS_HOME,
+			repositories,
+			linearWorkspaces: { ws: { linearToken: "t" } },
+		};
+		edgeWorker = new EdgeWorker(config);
+		vi.spyOn(edgeWorker, "postLinearPullRequestActivity").mockImplementation(
+			async (...args: any[]) => {
+				activities.push({ type: args[2], body: args[3] });
+			},
+		);
+		vi.spyOn(edgeWorker, "fetchAndValidateLinearPullRequest").mockResolvedValue(
+			{
+				ok: true,
+				headRef: "feature",
+				baseRef: "main",
+				title: "Shape probe",
+			},
+		);
+		vi.mocked(checkoutLinearPullRequest).mockReset().mockResolvedValue({
+			path: "/test/workspaces/PR-1642",
+			isGitWorktree: true,
+		});
+		startRunner = vi
+			.spyOn(edgeWorker, "startLinearPullRequestRunner")
+			.mockResolvedValue(undefined);
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		sessions = new Map();
+		activities = [];
+		vi.mocked(AgentSessionManager).mockImplementation(function () {
+			return {
+				createCyrusAgentSession: vi.fn(
+					(id, issueId, issue, workspace, platform, repos) => {
+						const s = {
+							id,
+							issueId,
+							issue,
+							workspace,
+							platform,
+							repositories: repos,
+						};
+						sessions.set(id, s);
+						return s;
+					},
+				),
+				getSession: vi.fn((id: string) => sessions.get(id)),
+				setActivitySink: vi.fn(),
+				addAgentRunner: vi.fn(),
+				requestSessionStop: vi.fn(),
+				createResponseActivity: vi.fn(),
+				getAllSessions: () => [...sessions.values()],
+				getSessionsByIssueId: vi.fn().mockReturnValue([]),
+				serializeState: vi.fn().mockReturnValue({ sessions: {}, entries: {} }),
+				restoreState: vi.fn(),
+				on: vi.fn(),
+			} as any;
+		});
+		vi.mocked(SharedApplicationServer).mockImplementation(function () {
+			return {
+				start: vi.fn(),
+				stop: vi.fn(),
+				getFastifyInstance: vi.fn().mockReturnValue({ post: vi.fn() }),
+				getWebhookUrl: vi.fn(),
+				registerOAuthCallbackHandler: vi.fn(),
+			} as any;
+		});
+		vi.mocked(LinearEventTransport).mockImplementation(function () {
+			return {
+				register: vi.fn(),
+				on: vi.fn(),
+				removeAllListeners: vi.fn(),
+			} as any;
+		});
+		vi.mocked(LinearClient).mockImplementation(function () {
+			return { users: { me: vi.fn().mockResolvedValue({ id: "u" }) } } as any;
+		});
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("acknowledges, binds the canonical PR workspace, and starts a runner", async () => {
+		setup([repo()]);
+		const routeSpy = vi.spyOn(
+			edgeWorker.repositoryRouter,
+			"determineRepositoryForWebhook",
+		);
+
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+
+		expect(activities[0]?.type).toBe("thought");
+		expect(routeSpy).not.toHaveBeenCalled();
+		expect(checkoutLinearPullRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ id: "hosted" }),
+			expect.objectContaining({ headRef: "feature", number: 1642 }),
+		);
+		const session = sessions.get(SESSION_ID);
+		expect(session.platform).toBe("linear");
+		expect(session.metadata.linearPullRequest).toEqual({
+			owner: "cyrusagents",
+			repo: "cyrus-hosted",
+			number: 1642,
+			fullName: "cyrusagents/cyrus-hosted",
+			url: "https://github.com/cyrusagents/cyrus-hosted/pull/1642",
+			linearPullRequestId: PR_ID,
+			repositoryId: "hosted",
+			headRef: "feature",
+			baseRef: "main",
+		});
+		expect(startRunner).toHaveBeenCalledTimes(1);
+		const [, , , prompt, workspaceId, resume] = startRunner.mock.calls[0];
+		expect(prompt).toBe(`<linear_pull_request_context>
+${realPromptContext}
+</linear_pull_request_context>
+
+<user_request>
+Resolve the pull request merge conflicts.
+</user_request>`);
+		expect(workspaceId).toBe("ws");
+		expect(resume).toBe(false);
+	});
+
+	it("posts an actionable error and starts nothing when context is not canonical", async () => {
+		setup([repo()]);
+		await edgeWorker.handleWebhook(
+			createdWebhook(
+				"fix https://github.com/cyrusagents/cyrus-hosted/pull/1642",
+			),
+			edgeWorker.config.repositories,
+		);
+		expect(activities.at(-1)?.type).toBe("error");
+		expect(sessions.size).toBe(0);
+		expect(startRunner).not.toHaveBeenCalled();
+	});
+
+	it("does not use repositories from another Linear workspace", async () => {
+		setup([repo({ linearWorkspaceId: "other-ws" })]);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		expect(activities.at(-1)?.type).toBe("error");
+		expect(activities.at(-1)?.body).toContain("cyrusagents/cyrus-hosted");
+		expect(startRunner).not.toHaveBeenCalled();
+	});
+
+	it("refuses ambiguous repository matches", async () => {
+		setup([repo(), repo({ id: "dup", name: "dup" })]);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		expect(activities.at(-1)?.type).toBe("error");
+		expect(startRunner).not.toHaveBeenCalled();
+	});
+
+	it("rejects PRs that fail GitHub validation", async () => {
+		setup([repo()]);
+		edgeWorker.fetchAndValidateLinearPullRequest.mockResolvedValue({
+			ok: false,
+			reason: "comes from a fork",
+		});
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		expect(activities.at(-1)).toEqual({
+			type: "error",
+			body: "I can't start work on this pull request: comes from a fork.",
+		});
+		expect(checkoutLinearPullRequest).not.toHaveBeenCalled();
+	});
+
+	it("enforces user access policy", async () => {
+		setup([repo()]);
+		vi.spyOn(edgeWorker, "checkUserAccess").mockReturnValue({
+			allowed: false,
+			reason: "blocked",
+			userName: "Test User",
+		});
+		const blocked = vi
+			.spyOn(edgeWorker, "handleBlockedUser")
+			.mockResolvedValue(undefined);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		expect(blocked).toHaveBeenCalled();
+		expect(startRunner).not.toHaveBeenCalled();
+	});
+
+	it("continues a bound session on prompt without promptContext", async () => {
+		setup([repo()]);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		startRunner.mockClear();
+
+		await edgeWorker.handleWebhook(promptedWebhook("Also run the tests"), []);
+
+		expect(startRunner).toHaveBeenCalledTimes(1);
+		const [, , , prompt, , resume] = startRunner.mock.calls[0];
+		expect(prompt).toBe("<user_request>\nAlso run the tests\n</user_request>");
+		expect(resume).toBe(true);
+	});
+
+	it("streams prompts into a running runner", async () => {
+		setup([repo()]);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		const addStreamMessage = vi.fn();
+		sessions.get(SESSION_ID).agentRunner = {
+			isRunning: () => true,
+			supportsStreamingInput: true,
+			addStreamMessage,
+		};
+		startRunner.mockClear();
+		await edgeWorker.handleWebhook(promptedWebhook("Keep going"), []);
+		expect(addStreamMessage).toHaveBeenCalledWith("Keep going");
+		expect(startRunner).not.toHaveBeenCalled();
+	});
+
+	it("refuses to continue when the PR head branch changed", async () => {
+		setup([repo()]);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		startRunner.mockClear();
+		edgeWorker.fetchAndValidateLinearPullRequest.mockResolvedValue({
+			ok: true,
+			headRef: "renamed",
+			baseRef: "main",
+			title: "",
+		});
+		await edgeWorker.handleWebhook(promptedWebhook("continue"), []);
+		expect(activities.at(-1)?.type).toBe("error");
+		expect(startRunner).not.toHaveBeenCalled();
+	});
+
+	it("posts an explicit error when the PR session binding is gone", async () => {
+		setup([repo()]);
+		await edgeWorker.handleWebhook(promptedWebhook("continue"), []);
+		expect(activities.at(-1)?.type).toBe("error");
+		expect(activities.at(-1)?.body).toContain("start a new session");
+	});
+
+	it("stops a running PR session", async () => {
+		setup([repo()]);
+		await edgeWorker.handleWebhook(
+			createdWebhook(),
+			edgeWorker.config.repositories,
+		);
+		const stop = vi.fn();
+		sessions.get(SESSION_ID).agentRunner = { stop, isRunning: () => true };
+		startRunner.mockClear();
+		await edgeWorker.handleWebhook(promptedWebhook("", "stop"), []);
+		expect(stop).toHaveBeenCalled();
+		expect(
+			edgeWorker.agentSessionManager.requestSessionStop,
+		).toHaveBeenCalledWith(SESSION_ID);
+		expect(startRunner).not.toHaveBeenCalled();
+	});
+});
