@@ -40,10 +40,27 @@ it("checks out only the fetched PR head on a fresh clone and preserves local cha
 		// Simulate Stop between checkout and setup, then retry in a new session.
 		const retry = await checkoutLinearPullRequest(repo, pr);
 		expect(retry.finishSetup).toBeDefined();
+		const invalidIndex = join(root, "invalid-index");
+		writeFileSync(invalidIndex, "invalid");
+		vi.stubEnv("GIT_INDEX_FILE", invalidIndex);
+		try {
+			await expect(retry.finishSetup?.()).rejects.toThrow("Git status failed");
+		} finally {
+			vi.unstubAllEnvs();
+		}
 		const generated = join(retry.path, "setup.log");
 		writeFileSync(generated, "initialized");
 		await retry.finishSetup?.(false);
+		git(source, "commit", "--allow-empty", "-m", "advance during setup");
+		const advanced = { ...pr, headSha: git(source, "rev-parse", "HEAD") };
+		await expect(checkoutLinearPullRequest(repo, advanced)).rejects.toThrow(
+			"Setup output blocks update",
+		);
+		expect(git(workspace.path, "rev-parse", "HEAD")).toBe(pr.headSha);
+		rmSync(generated);
+		pr.headSha = advanced.headSha;
 		const recovered = await checkoutLinearPullRequest(repo, pr);
+		writeFileSync(generated, "initialized");
 		expect(recovered.finishSetup).toBeDefined();
 		await recovered.finishSetup?.();
 		expect(

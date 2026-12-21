@@ -45,8 +45,9 @@ async function setupFingerprint(cwd: string) {
 				);
 			}
 		}
-		if ((await exit) !== 0 || partial)
-			throw new CheckoutFailure("Worktree changed");
+		const code = await exit;
+		if (child.killed) throw new CheckoutFailure("Git status timed out");
+		if (code !== 0 || partial) throw new CheckoutFailure("Git status failed");
 		return dirty ? hash.digest("hex") : "clean";
 	} finally {
 		if (child.exitCode === null) child.kill();
@@ -152,16 +153,20 @@ export async function checkoutLinearPullRequest(
 	);
 	const pending = baseline === "pending" || baseline?.startsWith("pending:");
 	const expected = baseline?.replace(/^pending:/, "");
-	const ensureClean = async () => {
+	const checkWorkspace = async () => {
 		if ((await git(path, "symbolic-ref", "HEAD")) !== ref)
 			throw new CheckoutFailure("Worktree changed");
 		const current = await setupFingerprint(path);
 		if (current !== "clean" && current !== expected)
 			throw new CheckoutFailure("Worktree changed");
+		return current;
 	};
-	await ensureClean();
+	const initialState = await checkWorkspace();
 	const head = await git(path, "rev-parse", "HEAD");
 	if (head !== pr.headSha) {
+		// A setup snapshot only describes the revision where it was taken.
+		if (initialState !== "clean")
+			throw new CheckoutFailure("Setup output blocks update");
 		await requireAncestor(head);
 		await git(
 			path,
@@ -171,7 +176,8 @@ export async function checkoutLinearPullRequest(
 			"--no-overwrite-ignore",
 			pr.headSha,
 		);
-		await ensureClean();
+		if ((await checkWorkspace()) !== "clean")
+			throw new CheckoutFailure("Worktree changed");
 		if ((await git(path, "rev-parse", "HEAD")) !== pr.headSha)
 			throw new CheckoutFailure("Worktree changed");
 	}
