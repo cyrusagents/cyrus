@@ -1,0 +1,13 @@
+# Linear PR follow-ups, December 21
+
+Runtime commit `f142455dc0749c922a12ab93c8b10161385cf881`. Built with `pnpm build`.
+
+## Verification results
+
+- `node apps/f1/linear-pr-drive.mjs` passed. The worker acknowledged the PR, refused cross-workspace routing and gave recovery guidance for a missing session.
+- `node apps/f1/linear-forge-drive.mjs` passed for GitHub, GitLab and Cursor Origin. Each created event fetched the verified topic branch over a local SSH stand-in on a port-qualified remote. The real setup script read a file copied via .worktreeinclude. A prompt without the original context resumed the bound checkout, with the marker showing exactly one setup run. The source clone stayed on main.
+- `pnpm --filter cyrus-edge-worker test:run linear-pr- linear-pull-request-session GitService` passed 107 tests including simultaneous resumes, stop during checkout, streaming rejection, SSH matching and fast-forward safety.
+
+## Limits
+
+The drives used temporary repositories, fixture CLIs, a recording Linear tracker and a recording runner boundary. No live provider, renderer, model or customer workspace was exercised. Streaming and stop behavior were verified in worker tests with controlled runners.

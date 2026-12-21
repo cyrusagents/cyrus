@@ -2,7 +2,7 @@
 // Git fetch and worktree operations are real, using a local SSH stand-in.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EdgeWorker } from "cyrus-edge-worker";
@@ -19,7 +19,15 @@ try {
 	git(upstream, "config", "user.email", "test@example.com");
 	git(upstream, "config", "user.name", "Test");
 	git(upstream, "config", "commit.gpgsign", "false");
-	git(upstream, "commit", "--allow-empty", "-m", "base");
+	await writeFile(join(upstream, ".gitignore"), "local.cfg\nmarker\n");
+	await writeFile(join(upstream, ".worktreeinclude"), "local.cfg\n");
+	await writeFile(
+		join(upstream, "cyrus-setup.sh"),
+		"#!/bin/sh\ncat local.cfg >> marker\n",
+		{ mode: 0o755 },
+	);
+	git(upstream, "add", ".");
+	git(upstream, "commit", "-m", "base");
 	git(upstream, "switch", "-c", "topic");
 	git(upstream, "commit", "--allow-empty", "-m", "feature");
 	const sha = git(upstream, "rev-parse", "HEAD");
@@ -74,7 +82,8 @@ try {
 		await script(cli, `echo '${JSON.stringify(result)}'`);
 		const repositoryPath = join(home, `clone-${provider}`);
 		git(home, "clone", upstream, repositoryPath);
-		const remote = `git@${host}:acme/app.git`;
+		await writeFile(join(repositoryPath, "local.cfg"), "setup-once");
+		const remote = `ssh://git@${host}:2222/acme/app.git`;
 		git(repositoryPath, "remote", "set-url", "origin", remote);
 		const repo = {
 			id: provider,
@@ -108,6 +117,10 @@ try {
 			assert.equal(
 				git(session.workspace.path, "branch", "--show-current"),
 				"topic",
+			);
+			assert.equal(
+				await readFile(join(session.workspace.path, "marker"), "utf8"),
+				"setup-once",
 			);
 			calls.push(resume);
 		};

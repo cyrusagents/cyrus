@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- Cyrus responds to Linear sessions started from GitHub or Cursor Origin pull requests and GitLab merge requests, even without a linked issue. ([#1672](https://github.com/cyrusagents/cyrus/pull/1672))
+- Cyrus responds to Linear sessions started from GitHub or Cursor Origin pull requests and GitLab merge requests, even without a linked issue. New worktrees run setup hooks, clean branches follow upstream changes, and follow-ups preserve active work. ([#1672](https://github.com/cyrusagents/cyrus/pull/1672), [#1673](https://github.com/cyrusagents/cyrus/pull/1673))
 
 ## [0.2.88] - 2026-12-15
 
