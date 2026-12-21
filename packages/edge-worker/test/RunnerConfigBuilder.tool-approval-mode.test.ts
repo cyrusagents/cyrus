@@ -106,6 +106,22 @@ describe("RunnerConfigBuilder toolApprovalMode", () => {
 		} as never);
 		expect(config).not.toHaveProperty("toolApprovalMode");
 	});
+
+	it("keeps sandboxed Bash fail-closed in auto mode", () => {
+		const auto = build("claude", "auto", {
+			sandboxSettings: { enabled: true },
+		});
+		const allowlist = build("claude", "allowlist", {
+			sandboxSettings: { enabled: true },
+		});
+
+		expect(auto.sandbox).toMatchObject({
+			enabled: true,
+			autoAllowBashIfSandboxed: false,
+			allowUnsandboxedCommands: false,
+		});
+		expect(allowlist.sandbox.autoAllowBashIfSandboxed).toBe(true);
+	});
 });
 
 describe("ToolPermissionResolver.hasPromptScopedToolPolicy", () => {

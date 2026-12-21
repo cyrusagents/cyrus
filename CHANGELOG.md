@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Claude sessions now use [Agent SDK 0.3.354](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03354) and [Anthropic SDK 1.24.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.24.0). Background agents can report results after waking, and supported runtimes receive inline settings during initialization. ([CYPACK-1703](https://linear.app/cyrusai/issue/CYPACK-1703), [#1674](https://github.com/cyrusagents/cyrus/pull/1674))
+
 ### Fixed
 
 - Cyrus responds to Linear sessions started from GitHub or Cursor Origin pull requests and GitLab merge requests, even without a linked issue. New worktrees run setup hooks, clean branches follow upstream changes, and follow-ups preserve active work. ([#1672](https://github.com/cyrusagents/cyrus/pull/1672), [#1673](https://github.com/cyrusagents/cyrus/pull/1673))
