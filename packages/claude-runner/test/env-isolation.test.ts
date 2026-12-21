@@ -255,6 +255,33 @@ describe("Environment variable isolation", () => {
 		expect(env.PATH).toBe("/from-additional-env");
 	});
 
+	it("should preserve the previous 20-subagent default while allowing an operator override", async () => {
+		const name = "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS";
+		const original = process.env[name];
+		delete process.env[name];
+
+		try {
+			mockSuccessfulQuery();
+			const defaultRunner = new ClaudeRunner(makeConfig("/repo-a"));
+			await defaultRunner.start("test");
+			expect(getQueryEnv()[name]).toBe("20");
+
+			mockSuccessfulQuery();
+			const overriddenRunner = new ClaudeRunner({
+				...makeConfig("/repo-a"),
+				additionalEnv: { [name]: "12" },
+			});
+			await overriddenRunner.start("test");
+			expect(getQueryEnv()[name]).toBe("12");
+		} finally {
+			if (original === undefined) {
+				delete process.env[name];
+			} else {
+				process.env[name] = original;
+			}
+		}
+	});
+
 	it.each([
 		"CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME",
 		"CLAUDE_CODE_DISABLE_SHELL_HEAD_START",

@@ -676,10 +676,11 @@ export class RunnerConfigBuilder {
 		if (input.sandboxSettings) {
 			result.sandbox = {
 				...input.sandboxSettings,
-				// SDK 0.3.325 stopped auto-approving sandboxed Bash commands by
-				// default. Preserve Cyrus's existing unattended behavior while the OS
-				// sandbox and allowed-tool policy continue to enforce containment.
-				autoAllowBashIfSandboxed: true,
+				// Claude Code 2.1.345 checks sandboxed Bash in auto mode even when
+				// autoAllowBashIfSandboxed is true. Set the intent explicitly: auto
+				// mode remains fail-closed; allowlist mode preserves Cyrus's existing
+				// unattended behavior inside the configured OS sandbox.
+				autoAllowBashIfSandboxed: input.toolApprovalMode !== "auto",
 				// When sandbox is enabled, do not allow commands to run unsandboxed
 				allowUnsandboxedCommands: false,
 				// Required for Go-based tools (gh, gcloud, terraform) to verify TLS certs
