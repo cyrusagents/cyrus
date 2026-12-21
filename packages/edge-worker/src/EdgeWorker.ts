@@ -5160,21 +5160,27 @@ ${taskSection}`;
 			branchName: validation.headRef,
 		};
 		if (workspace.finishSetup) {
-			await this.gitService.initializeWorktree(
-				repository,
-				workspace.path,
-				issue,
-				{
-					globalSetupScript: this.config.global_setup_script,
-					onRepoSetupHookEvent: (activity) =>
-						this.activityPoster.postRepoSetupHookActivity(
-							agentSessionId,
-							linearWorkspaceId,
-							activity,
-						),
-				},
-			);
-			await workspace.finishSetup();
+			let completed = false;
+			try {
+				await this.gitService.initializeWorktree(
+					repository,
+					workspace.path,
+					issue,
+					{
+						globalSetupScript: this.config.global_setup_script,
+						onRepoSetupHookEvent: (activity) =>
+							this.activityPoster.postRepoSetupHookActivity(
+								agentSessionId,
+								linearWorkspaceId,
+								activity,
+							),
+					},
+				);
+				completed = true;
+			} finally {
+				// Capture partial setup output on failure without marking setup complete.
+				await workspace.finishSetup(completed);
+			}
 		}
 		if (signal.aborted) return;
 		const binding: LinearPullRequestBinding = {

@@ -42,7 +42,10 @@ it("checks out only the fetched PR head on a fresh clone and preserves local cha
 		expect(retry.finishSetup).toBeDefined();
 		const generated = join(retry.path, "setup.log");
 		writeFileSync(generated, "initialized");
-		await retry.finishSetup?.();
+		await retry.finishSetup?.(false);
+		const recovered = await checkoutLinearPullRequest(repo, pr);
+		expect(recovered.finishSetup).toBeDefined();
+		await recovered.finishSetup?.();
 		expect(
 			(await checkoutLinearPullRequest(repo, pr)).finishSetup,
 		).toBeUndefined();

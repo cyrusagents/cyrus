@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { lstat, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { promisify } from "node:util";
@@ -14,26 +15,42 @@ const run = promisify(execFile);
 // Setup may generate unignored files. Remember only a fingerprint of the
 // resulting changes, never the file contents. Any later edits still block reuse.
 async function setupFingerprint(cwd: string) {
-	const { stdout } = await run(
+	const child = spawn(
 		"git",
 		["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
-		{ cwd, timeout: 30000 },
+		{ cwd, timeout: 30000, stdio: ["ignore", "pipe", "ignore"] },
 	);
-	if (!stdout) return "clean";
-	const hash = createHash("sha256").update(stdout);
-	for (const record of stdout.split("\0")) {
-		if (!record) continue;
-		const stat = await lstat(join(cwd, record.slice(3)), {
-			bigint: true,
-		}).catch((error: NodeJS.ErrnoException) => {
-			if (error.code === "ENOENT") return null;
-			throw error;
-		});
-		hash.update(
-			stat ? `:${stat.ino}:${stat.ctimeNs}:${stat.size}` : ":missing",
-		);
+	const exit = once(child, "close").then(
+		([code]) => code,
+		() => -1,
+	);
+	const hash = createHash("sha256");
+	let partial = "";
+	let dirty = false;
+	try {
+		for await (const chunk of child.stdout.setEncoding("utf8")) {
+			const records = (partial + chunk).split("\0");
+			partial = records.pop() ?? "";
+			for (const record of records) {
+				dirty = true;
+				hash.update(record).update("\0");
+				const stat = await lstat(join(cwd, record.slice(3)), {
+					bigint: true,
+				}).catch((error: NodeJS.ErrnoException) => {
+					if (error.code === "ENOENT") return null;
+					throw error;
+				});
+				hash.update(
+					stat ? `:${stat.ino}:${stat.ctimeNs}:${stat.size}` : ":missing",
+				);
+			}
+		}
+		if ((await exit) !== 0 || partial)
+			throw new CheckoutFailure("Worktree changed");
+		return dirty ? hash.digest("hex") : "clean";
+	} finally {
+		if (child.exitCode === null) child.kill();
 	}
-	return hash.digest("hex");
 }
 
 // The issue worktree helper may create a new branch off the default branch.
@@ -133,11 +150,13 @@ export async function checkoutLinearPullRequest(
 			throw error;
 		},
 	);
+	const pending = baseline === "pending" || baseline?.startsWith("pending:");
+	const expected = baseline?.replace(/^pending:/, "");
 	const ensureClean = async () => {
 		if ((await git(path, "symbolic-ref", "HEAD")) !== ref)
 			throw new CheckoutFailure("Worktree changed");
 		const current = await setupFingerprint(path);
-		if (current !== "clean" && current !== baseline)
+		if (current !== "clean" && current !== expected)
 			throw new CheckoutFailure("Worktree changed");
 	};
 	await ensureClean();
@@ -156,12 +175,15 @@ export async function checkoutLinearPullRequest(
 		if ((await git(path, "rev-parse", "HEAD")) !== pr.headSha)
 			throw new CheckoutFailure("Worktree changed");
 	}
-	const finishSetup =
-		baseline === "pending"
-			? async () => {
-					await writeFile(`${marker}.tmp`, await setupFingerprint(path));
-					await rename(`${marker}.tmp`, marker);
-				}
-			: undefined;
+	const finishSetup = pending
+		? async (completed = true) => {
+				const snapshot = await setupFingerprint(path);
+				await writeFile(
+					`${marker}.tmp`,
+					completed ? snapshot : `pending:${snapshot}`,
+				);
+				await rename(`${marker}.tmp`, marker);
+			}
+		: undefined;
 	return { path, isGitWorktree: true, finishSetup };
 }

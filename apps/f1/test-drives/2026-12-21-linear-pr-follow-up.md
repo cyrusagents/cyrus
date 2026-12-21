@@ -15,3 +15,5 @@ The drives used temporary repositories, fixture CLIs, a recording Linear tracker
 ## Cancellation and retry regression
 
 The revised forge drive pauses the SSH stand-in during a real Git fetch and sends Stop before allowing checkout to finish. For GitHub, Cursor Origin and GitLab, Git retained the worktree and the cancelled session started no runner. A second session reused the checkout, copied the ignored file and ran setup exactly once. Its follow-up succeeded even with the unignored marker left by setup. The focused suite now passes 109 tests, including out-of-order creation, immediate retry after Stop and refusal of subsequent local edits.
+
+A local stress variant generated 5,000 unignored files with 220-character prefixes during setup, exceeding 1 MiB of Git status output. All three provider drives passed with streamed status reads. The worker records partial output when setup throws. An abrupt process kill before that snapshot leaves unknown changes protected and may require manual reconciliation.
