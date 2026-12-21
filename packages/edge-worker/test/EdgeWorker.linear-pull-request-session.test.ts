@@ -113,6 +113,7 @@ describe("EdgeWorker - issue-less Linear PullRequest sessions", () => {
 		vi.mocked(checkoutLinearPullRequest).mockReset().mockResolvedValue({
 			path: "/test/workspaces/PR-1642",
 			isGitWorktree: true,
+			created: false,
 		});
 		startRunner = vi
 			.spyOn(edgeWorker, "startLinearPullRequestRunner")
@@ -349,6 +350,109 @@ Resolve the pull request merge conflicts.
 		const [, , , prompt, , resume] = startRunner.mock.calls[0];
 		expect(prompt).toBe("<user_request>\nAlso run the tests\n</user_request>");
 		expect(resume).toBe(true);
+	});
+
+	it("initializes fresh worktrees once, with global and repository setup", async () => {
+		setup([repo()]);
+		edgeWorker.config.global_setup_script = "/setup";
+		const init = vi
+			.spyOn(edgeWorker.gitService, "initializeWorktree")
+			.mockResolvedValue(undefined);
+		vi.mocked(checkoutLinearPullRequest).mockResolvedValueOnce({
+			path: "/new",
+			isGitWorktree: true,
+			created: true,
+		});
+		await edgeWorker.handleWebhook(createdWebhook(), [repo()]);
+		await edgeWorker.handleWebhook(promptedWebhook("continue"), []);
+		expect(init).toHaveBeenCalledTimes(1);
+		expect(init).toHaveBeenCalledWith(
+			repo(),
+			"/new",
+			expect.objectContaining({ id: `linear-pr-${PR_ID}` }),
+			expect.objectContaining({
+				globalSetupScript: "/setup",
+				onRepoSetupHookEvent: expect.any(Function),
+			}),
+		);
+		expect(init.mock.invocationCallOrder[0]).toBeLessThan(
+			startRunner.mock.invocationCallOrder[0],
+		);
+	});
+
+	it.each([
+		true,
+		false,
+	])("honors stop during checkout and drops queued work (new=%s)", async (fresh) => {
+		setup([repo()]);
+		if (!fresh) await edgeWorker.handleWebhook(createdWebhook(), [repo()]);
+		startRunner.mockClear();
+		const checkout = vi.mocked(checkoutLinearPullRequest);
+		checkout.mockClear();
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		checkout.mockImplementationOnce(async () => {
+			await gate;
+			return { path: "/pending", isGitWorktree: true, created: fresh };
+		});
+		const pending = edgeWorker.handleWebhook(
+			fresh ? createdWebhook() : promptedWebhook("resume"),
+			[repo()],
+		);
+		await vi.waitFor(() => expect(checkout).toHaveBeenCalled());
+		const queued = edgeWorker.handleWebhook(promptedWebhook("another"), []);
+		await edgeWorker.handleWebhook(promptedWebhook("", "stop"), []);
+		release();
+		await Promise.all([pending, queued]);
+		expect(startRunner).not.toHaveBeenCalled();
+		expect(checkout).toHaveBeenCalledTimes(1);
+		expect(edgeWorker.pendingPRStarts.size).toBe(0);
+		expect(activities.at(-1)?.body).toContain("Stopped");
+	});
+
+	it("serializes simultaneous resumes and starts a streaming runner only once", async () => {
+		setup([repo()]);
+		await edgeWorker.handleWebhook(createdWebhook(), [repo()]);
+		startRunner.mockRestore();
+		const runner = {
+			startStreaming: vi.fn().mockResolvedValue(undefined),
+			start: vi.fn(),
+			stop: vi.fn(),
+			isRunning: () => true,
+			supportsStreamingInput: true,
+			addStreamMessage: vi.fn(),
+		};
+		vi.spyOn(edgeWorker, "buildAgentRunnerConfig").mockResolvedValue({
+			config: {},
+			runnerType: "claude",
+		});
+		vi.spyOn(edgeWorker, "createRunnerForType").mockReturnValue(runner);
+		vi.spyOn(edgeWorker, "savePersistedState").mockResolvedValue(undefined);
+		edgeWorker.agentSessionManager.addAgentRunner.mockImplementation(
+			(id: string, r: unknown) => {
+				sessions.get(id).agentRunner = r;
+			},
+		);
+		await Promise.all(
+			["first", "second"].map((body) =>
+				edgeWorker.handleWebhook(promptedWebhook(body), []),
+			),
+		);
+		expect(runner.startStreaming).toHaveBeenCalledTimes(1);
+		expect(runner.startStreaming).toHaveBeenCalledWith(
+			expect.stringContaining("first"),
+		);
+		expect(runner.start).not.toHaveBeenCalled();
+		expect(runner.addStreamMessage).toHaveBeenCalledWith("second");
+		runner.addStreamMessage.mockImplementation(() => {
+			throw new Error("closed");
+		});
+		await edgeWorker.handleWebhook(promptedWebhook("third"), []);
+		expect(activities.at(-1)?.body).toContain("resend");
+		expect(runner.stop).not.toHaveBeenCalled();
+		expect(runner.startStreaming).toHaveBeenCalledTimes(1);
 	});
 
 	it("streams prompts into a running runner", async () => {

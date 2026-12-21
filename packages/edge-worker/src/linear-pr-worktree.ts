@@ -44,6 +44,16 @@ export async function checkoutLinearPullRequest(
 	await git(root, "fetch", "--no-tags", "origin", `${ref}:${remote}`);
 	if ((await git(root, "rev-parse", remote)) !== pr.headSha)
 		throw new CheckoutFailure("PR head changed");
+	const requireAncestor = async (local: string) => {
+		if (local === pr.headSha) return;
+		try {
+			await git(root, "merge-base", "--is-ancestor", local, pr.headSha);
+		} catch (error) {
+			if ((error as { code?: number }).code === 1)
+				throw new CheckoutFailure("Local branch diverged");
+			throw error;
+		}
+	};
 	let path =
 		existingPath ??
 		join(
@@ -75,8 +85,7 @@ export async function checkoutLinearPullRequest(
 			"--format=%(objectname)",
 			ref,
 		);
-		if (local && local !== pr.headSha)
-			throw new CheckoutFailure("Local branch diverged");
+		if (local) await requireAncestor(local);
 		await git(
 			root,
 			"worktree",
@@ -84,11 +93,28 @@ export async function checkoutLinearPullRequest(
 			...(local ? [path, branch] : ["--track", "-b", branch, path, remote]),
 		);
 	}
-	if (
-		(await git(path, "symbolic-ref", "HEAD")) !== ref ||
-		(await git(path, "rev-parse", "HEAD")) !== pr.headSha ||
-		(await git(path, "status", "--porcelain"))
-	)
-		throw new CheckoutFailure("Worktree changed");
-	return { path, isGitWorktree: true };
+	const ensureClean = async () => {
+		if (
+			(await git(path, "symbolic-ref", "HEAD")) !== ref ||
+			(await git(path, "status", "--porcelain"))
+		)
+			throw new CheckoutFailure("Worktree changed");
+	};
+	await ensureClean();
+	const head = await git(path, "rev-parse", "HEAD");
+	if (head !== pr.headSha) {
+		await requireAncestor(head);
+		await git(
+			path,
+			"merge",
+			"--ff-only",
+			"--no-edit",
+			"--no-overwrite-ignore",
+			pr.headSha,
+		);
+		await ensureClean();
+		if ((await git(path, "rev-parse", "HEAD")) !== pr.headSha)
+			throw new CheckoutFailure("Worktree changed");
+	}
+	return { path, isGitWorktree: true, created: !active };
 }

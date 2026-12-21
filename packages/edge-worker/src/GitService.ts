@@ -919,31 +919,10 @@ export class GitService {
 				stdio: "pipe",
 			});
 
-			// Copy files specified in .worktreeinclude that are also in .gitignore
-			// This runs before setup scripts so they can access these files
-			await this.worktreeIncludeService.copyIgnoredFiles(
-				repository.repositoryPath,
-				workspacePath,
-			);
-
-			// First, run the global setup script if configured
-			if (globalSetupScript) {
-				await this.runSetupScript(
-					globalSetupScript,
-					"global",
-					workspacePath,
-					issue,
-				);
-			}
-
-			// Then, check for repository setup scripts (cross-platform)
-			await this.runRepoSetupScript(
-				workspacePath,
-				issue,
-				repository.name,
+			await this.initializeWorktree(repository, workspacePath, issue, {
+				globalSetupScript,
 				onRepoSetupHookEvent,
-			);
-
+			});
 			return {
 				path: workspacePath,
 				isGitWorktree: true,
@@ -1213,12 +1192,43 @@ export class GitService {
 		}
 	}
 
+	async initializeWorktree(
+		repository: Pick<RepositoryConfig, "name" | "repositoryPath">,
+		workspacePath: string,
+		issue: Pick<Issue, "id" | "identifier" | "title">,
+		{ globalSetupScript, onRepoSetupHookEvent }: CreateGitWorktreeOptions = {},
+	): Promise<void> {
+		// Copy files specified in .worktreeinclude that are also in .gitignore
+		// This runs before setup scripts so they can access these files
+		await this.worktreeIncludeService.copyIgnoredFiles(
+			repository.repositoryPath,
+			workspacePath,
+		);
+
+		// First, run the global setup script if configured
+		if (globalSetupScript) {
+			await this.runSetupScript(
+				globalSetupScript,
+				"global",
+				workspacePath,
+				issue,
+			);
+		}
+
+		// Then, check for repository setup scripts (cross-platform)
+		await this.runRepoSetupScript(
+			workspacePath,
+			issue,
+			repository.name,
+			onRepoSetupHookEvent,
+		);
+	}
 	/**
 	 * Find and run a repository-specific setup script (cyrus-setup.sh/.ps1/.cmd/.bat)
 	 */
 	private async runRepoSetupScript(
 		workspacePath: string,
-		issue: Issue,
+		issue: Pick<Issue, "id" | "identifier" | "title">,
 		repositoryName?: string,
 		onRepoSetupHookEvent?: RepoSetupHookEventHandler,
 	): Promise<void> {
@@ -1596,7 +1606,7 @@ export class GitService {
 		scriptPath: string,
 		scriptType: "global" | "repository",
 		workspacePath: string,
-		issue: Issue,
+		issue: Pick<Issue, "id" | "identifier" | "title">,
 	): Promise<void> {
 		await this.runHookScript({
 			scriptPath,

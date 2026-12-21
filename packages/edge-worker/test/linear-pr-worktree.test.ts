@@ -36,7 +36,41 @@ it("checks out only the fetched PR head on a fresh clone and preserves local cha
 		expect(git(workspace.path, "rev-parse", "HEAD")).toBe(pr.headSha);
 		expect(git(workspace.path, "branch", "--show-current")).toBe(pr.headRef);
 		expect(git(repositoryPath, "branch", "--show-current")).toBe("main");
-		await checkoutLinearPullRequest(repo, pr, workspace.path);
+		expect(workspace.created).toBe(true);
+		git(source, "commit", "--allow-empty", "-m", "advance");
+		pr.headSha = git(source, "rev-parse", "HEAD");
+		expect(
+			(await checkoutLinearPullRequest(repo, pr, workspace.path)).created,
+		).toBe(false);
+		expect(git(workspace.path, "rev-parse", "HEAD")).toBe(pr.headSha);
+		git(repositoryPath, "worktree", "remove", workspace.path);
+		git(source, "commit", "--allow-empty", "-m", "advance again");
+		pr.headSha = git(source, "rev-parse", "HEAD");
+		expect((await checkoutLinearPullRequest(repo, pr)).created).toBe(true);
+		expect(git(workspace.path, "rev-parse", "HEAD")).toBe(pr.headSha);
+		git(
+			workspace.path,
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.org",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"local",
+		);
+		const local = git(workspace.path, "rev-parse", "HEAD");
+		await expect(
+			checkoutLinearPullRequest(repo, pr, workspace.path),
+		).rejects.toThrow("Local branch diverged");
+		git(source, "commit", "--allow-empty", "-m", "remote");
+		pr.headSha = git(source, "rev-parse", "HEAD");
+		await expect(
+			checkoutLinearPullRequest(repo, pr, workspace.path),
+		).rejects.toThrow("Local branch diverged");
+		expect(git(workspace.path, "rev-parse", "HEAD")).toBe(local);
 		writeFileSync(join(workspace.path, "keep.txt"), "pending");
 		await expect(
 			checkoutLinearPullRequest(repo, pr, workspace.path),
