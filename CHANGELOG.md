@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.89] - 2026-12-21
+
 ### Changed
 
 - Claude sessions now use [Agent SDK 0.3.354](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03354) and [Anthropic SDK 1.24.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.24.0). Background agents can report results after waking, and supported runtimes receive inline settings during initialization. ([CYPACK-1703](https://linear.app/cyrusai/issue/CYPACK-1703), [#1674](https://github.com/cyrusagents/cyrus/pull/1674))
@@ -11,6 +13,27 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Cyrus responds to Linear sessions started from GitHub or Cursor Origin pull requests and GitLab merge requests, even without a linked issue. New worktrees run setup hooks, clean branches follow upstream changes, and follow-ups preserve active work. ([#1672](https://github.com/cyrusagents/cyrus/pull/1672), [#1673](https://github.com/cyrusagents/cyrus/pull/1673))
+
+### Packages
+
+- cyrus-cloudflare-tunnel-client@0.2.89
+- cyrus-mcp-tools@0.2.89
+- cyrus-core@0.2.89
+- cyrus-claude-runner@0.2.89
+- cyrus-config-updater@0.2.89
+- cyrus-linear-event-transport@0.2.89
+- cyrus-github-event-transport@0.2.89
+- cyrus-gitlab-event-transport@0.2.89
+- cyrus-slack-event-transport@0.2.89
+- cyrus-zulip-event-transport@0.2.89
+- cyrus-plane-event-transport@0.2.89
+- cyrus-simple-agent-runner@0.2.89
+- cyrus-opencode-runner@0.2.89
+- cyrus-codex-runner@0.2.89
+- cyrus-cursor-runner@0.2.89
+- cyrus-gemini-runner@0.2.89
+- cyrus-edge-worker@0.2.89
+- cyrus-ai@0.2.89
 
 ## [0.2.88] - 2026-12-15
 

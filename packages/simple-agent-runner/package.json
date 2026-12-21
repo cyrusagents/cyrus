@@ -1,6 +1,6 @@
 {
 	"name": "cyrus-simple-agent-runner",
-	"version": "0.2.88",
+	"version": "0.2.89",
 	"description": "Simple agent runner for enumerated responses",
 	"repository": {
 		"type": "git",
