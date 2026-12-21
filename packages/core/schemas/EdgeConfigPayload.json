@@ -26,6 +26,9 @@
 					"gitlabUrl": {
 						"type": "string"
 					},
+					"originUrl": {
+						"type": "string"
+					},
 					"linearWorkspaceId": {
 						"type": "string"
 					},

@@ -106,6 +106,20 @@ export interface CyrusAgentSession {
 		commentId?: string;
 		/** Chat sessions: thread position up to which this session has context */
 		lastContextTs?: string;
+		/** Issue-less Linear PullRequest sessions: durable PR/workspace binding */
+		linearPullRequest?: {
+			provider: "github" | "gitlab" | "origin";
+			host: string;
+			linearPullRequestId: string;
+			repositoryId: string;
+			owner: string;
+			repo: string;
+			number: number;
+			fullName: string;
+			url: string;
+			headRef: string;
+			baseRef: string;
+		};
 	};
 }
 

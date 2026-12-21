@@ -264,7 +264,11 @@ export class SelfAddRepoCommand extends BaseCommand {
 				routingLabels,
 			};
 
-			if (url.includes("gitlab.com") || url.includes("gitlab.")) {
+			if (
+				/^(?:https:\/\/|ssh:\/\/git@|git@)origin\.cursor\.com[/:]/.test(url)
+			) {
+				repoConfig.originUrl = url.replace(/\.git$/, "");
+			} else if (url.includes("gitlab.com") || url.includes("gitlab.")) {
 				repoConfig.gitlabUrl = url.replace(/\.git$/, "");
 			} else if (url.includes("github.com")) {
 				repoConfig.githubUrl = url.replace(/\.git$/, "");

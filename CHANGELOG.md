@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Cyrus responds to Linear sessions started from GitHub or Cursor Origin pull requests and GitLab merge requests, even without a linked issue. ([#1672](https://github.com/cyrusagents/cyrus/pull/1672))
+
 ## [0.2.88] - 2026-12-15
 
 ### Changed
