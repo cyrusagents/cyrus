@@ -6,8 +6,7 @@ import { expect, it, vi } from "vitest";
 import { checkoutLinearPullRequest } from "../src/linear-pr-worktree.js";
 
 vi.mock("../src/linear-pull-request-session.js", () => ({
-	normalizeGitHubRepoUrl: (remote: string) =>
-		remote.endsWith("/upstream") ? "example/app" : null,
+	matchesRemote: (remote: string) => remote.endsWith("/upstream"),
 }));
 it("checks out only the fetched PR head on a fresh clone and preserves local changes", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pr-checkout-"));
@@ -25,6 +24,8 @@ it("checks out only the fetched PR head on a fresh clone and preserves local cha
 		git(source, "switch", "-c", "feature/test");
 		git(source, "commit", "--allow-empty", "-m", "head");
 		const pr = {
+			provider: "github" as const,
+			host: "github.com",
 			headRef: "feature/test",
 			headSha: git(source, "rev-parse", "HEAD"),
 			fullName: "example/app",

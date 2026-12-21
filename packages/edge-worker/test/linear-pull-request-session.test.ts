@@ -46,6 +46,8 @@ describe("extractCanonicalPullRequest", () => {
 		expect(result).toEqual({
 			ok: true,
 			pr: {
+				provider: "github",
+				host: "github.com",
 				owner: "cyrusagents",
 				repo: "cyrus-hosted",
 				number: 1642,
@@ -94,6 +96,8 @@ describe("normalizeGitHubRepoUrl", () => {
 
 describe("validatePullRequestMetadata", () => {
 	const pr = {
+		provider: "github" as const,
+		host: "github.com",
 		owner: "o",
 		repo: "r",
 		number: 1,

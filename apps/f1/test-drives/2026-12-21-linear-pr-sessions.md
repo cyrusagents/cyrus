@@ -16,3 +16,9 @@ Observed a thought followed by a configuration error, no session created, and an
 4. Restart the worker and ask for the commit and file contents in the same conversation. Compare with GitHub.
 
 All four steps passed with Codex. The worker was restored, the PR closed without merging and the temporary branches removed. The live build preceded a formatting-only rewrite of the in-flight key from concatenation to a template literal. This tested the PR workflow in our workspace. It did not reproduce a customer issue assignment or exercise a production release.
+
+## Provider extension
+
+After building, run `node apps/f1/linear-forge-drive.mjs` on macOS or Linux. All three cases passed. Each creates a local upstream repository and feeds a structured Linear session and a follow-up without prompt context to EdgeWorker. The provider CLIs return fixtures based on the GitHub, GitLab and Origin APIs. An isolated SSH stand-in runs git-upload-pack locally. Real Git fetch, head checks, worktree creation, provider binding and continuation run up to a recording runner. The original checkout remains on main.
+
+The earlier live test used GitHub. The GitLab and Origin fixtures adapt its Linear envelope and do not establish what those integrations deliver in a live workspace. No real GitLab or Origin accounts, model, or push were used in this drive.

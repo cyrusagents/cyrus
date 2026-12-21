@@ -9,6 +9,7 @@ export interface RepositoryPayload {
 	repository_url: string; // Git clone URL
 	repository_name: string; // Repository name (required)
 	githubUrl?: string; // GitHub repository URL (e.g., "https://github.com/org/repo") - used for Linear select signal
+	originUrl?: string; // Cursor Origin repository URL
 	gitlabUrl?: string; // GitLab repository URL (e.g., "https://gitlab.com/group/project") - used for Linear select signal
 	/**
 	 * Clone protocol mode (clone protocol v1):

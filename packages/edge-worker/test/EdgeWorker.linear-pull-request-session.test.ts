@@ -178,6 +178,48 @@ describe("EdgeWorker - issue-less Linear PullRequest sessions", () => {
 		vi.restoreAllMocks();
 	});
 
+	it.each([
+		{
+			provider: "gitlab",
+			url: "https://gitlab.com/acme/group/app/-/merge_requests/1642",
+			config: { gitlabUrl: "git@gitlab.com:acme/group/app.git" },
+		},
+		{
+			provider: "origin",
+			url: "https://cursor.com/codebase/acme/app/pull/1642",
+			config: { originUrl: "https://origin.cursor.com/acme/app.git" },
+		},
+	])("binds and resumes $provider only on the configured provider", async ({
+		provider,
+		url,
+		config,
+	}) => {
+		const target = repo({ id: "target", githubUrl: undefined, ...config });
+		setup([repo({ githubUrl: "https://github.com/acme/app" }), target]);
+		const ctx = realPromptContext.replace(
+			"https://github.com/cyrusagents/cyrus-hosted/pull/1642",
+			url,
+		);
+		await edgeWorker.handleWebhook(
+			createdWebhook(ctx),
+			edgeWorker.config.repositories,
+		);
+		expect(sessions.get(SESSION_ID).metadata.linearPullRequest).toMatchObject({
+			provider,
+			url,
+			repositoryId: "target",
+		});
+		await edgeWorker.handleWebhook(promptedWebhook("Verify"), []);
+		expect(startRunner).toHaveBeenCalledTimes(2);
+		expect(startRunner.mock.calls[1][5]).toBe(true);
+		edgeWorker.repositories.set(
+			"target",
+			repo({ id: "target", githubUrl: "https://github.com/acme/app" }),
+		);
+		await edgeWorker.handleWebhook(promptedWebhook("Again"), []);
+		expect(startRunner).toHaveBeenCalledTimes(2);
+		expect(activities.at(-1)?.type).toBe("error");
+	});
 	it("acknowledges, binds the canonical PR workspace, and starts a runner", async () => {
 		setup([repo()]);
 		const routeSpy = vi.spyOn(
@@ -199,6 +241,8 @@ describe("EdgeWorker - issue-less Linear PullRequest sessions", () => {
 		const session = sessions.get(SESSION_ID);
 		expect(session.platform).toBe("linear");
 		expect(session.metadata.linearPullRequest).toEqual({
+			provider: "github",
+			host: "github.com",
 			owner: "cyrusagents",
 			repo: "cyrus-hosted",
 			number: 1642,

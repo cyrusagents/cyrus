@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- Cyrus responds to sessions started from a pull request in Linear, including “Fix conflicts with agent”, even without a linked issue. ([#1672](https://github.com/cyrusagents/cyrus/pull/1672))
+- Cyrus responds to Linear sessions started from GitHub or Cursor Origin pull requests and GitLab merge requests, even without a linked issue. ([#1672](https://github.com/cyrusagents/cyrus/pull/1672))
 
 ## [0.2.88] - 2026-12-15
 

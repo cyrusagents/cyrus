@@ -3,8 +3,8 @@ import { realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { promisify } from "node:util";
 import {
-	type GitHubPullRequestMetadata,
-	normalizeGitHubRepoUrl,
+	type LinearPullRequestRef,
+	matchesRemote,
 } from "./linear-pull-request-session.js";
 
 const run = promisify(execFile);
@@ -13,18 +13,27 @@ const run = promisify(execFile);
 // An existing PR must start at its exact remote commit, even on a fresh clone.
 export async function checkoutLinearPullRequest(
 	repo: { repositoryPath: string; workspaceBaseDir: string },
-	pr: { fullName: string; headRef: string; headSha: string; number: number },
+	pr: Pick<LinearPullRequestRef, "provider" | "host" | "fullName"> & {
+		headRef: string;
+		headSha: string;
+		number: number;
+	},
 	existingPath?: string,
 ) {
 	const git = async (cwd: string, ...args: string[]) =>
 		(await run("git", args, { cwd, timeout: 30000 })).stdout.trim();
 	const root = repo.repositoryPath;
+	const pushUrls = await git(
+		root,
+		"remote",
+		"get-url",
+		"--push",
+		"--all",
+		"origin",
+	);
 	if (
-		normalizeGitHubRepoUrl(await git(root, "remote", "get-url", "origin")) !==
-			pr.fullName ||
-		normalizeGitHubRepoUrl(
-			await git(root, "remote", "get-url", "--push", "origin"),
-		) !== pr.fullName
+		!matchesRemote(await git(root, "remote", "get-url", "origin"), pr) ||
+		!matchesRemote(pushUrls, pr)
 	)
 		throw new Error("Unexpected origin");
 	const branch = pr.headRef;
@@ -38,7 +47,7 @@ export async function checkoutLinearPullRequest(
 		existingPath ??
 		join(
 			repo.workspaceBaseDir,
-			`linear-pr-${pr.fullName.replace("/", "-")}-${pr.number}`,
+			`linear-pr-${pr.provider}-${pr.fullName.replaceAll("/", "-")}-${pr.number}`,
 		);
 	const listed = (
 		await git(root, "worktree", "list", "--porcelain", "-z")
@@ -80,22 +89,4 @@ export async function checkoutLinearPullRequest(
 	)
 		throw new Error("Worktree changed");
 	return { path, isGitWorktree: true };
-}
-
-// Self-hosted runners may only have a signed-in GitHub CLI. Let gh handle
-// credentials privately and only ever query github.com.
-export async function readPullRequestWithCli(
-	fullName: string,
-	number: number,
-): Promise<GitHubPullRequestMetadata | null> {
-	try {
-		const { stdout } = await run(
-			"gh",
-			["api", "--hostname", "github.com", `repos/${fullName}/pulls/${number}`],
-			{ timeout: 10000, env: { ...process.env, GH_PROMPT_DISABLED: "1" } },
-		);
-		return JSON.parse(stdout);
-	} catch {
-		return null;
-	}
 }

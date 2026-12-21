@@ -108,6 +108,8 @@ export interface CyrusAgentSession {
 		lastContextTs?: string;
 		/** Issue-less Linear PullRequest sessions: durable PR/workspace binding */
 		linearPullRequest?: {
+			provider: "github" | "gitlab" | "origin";
+			host: string;
 			linearPullRequestId: string;
 			repositoryId: string;
 			owner: string;
