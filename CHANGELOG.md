@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Claude sessions now use [Agent SDK 0.3.355](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03355), which bundles Claude Code 2.1.355. ([CYPACK-1704](https://linear.app/cyrusai/issue/CYPACK-1704), [#1676](https://github.com/cyrusagents/cyrus/pull/1676))
+
 ## [0.2.89] - 2026-12-21
 
 ### Changed
