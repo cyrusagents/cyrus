@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 
-- Updated a bundled MCP dependency to address [GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m).
+- Updated a bundled MCP dependency to address [GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m) ([#1678](https://github.com/cyrusagents/cyrus/pull/1678)).
 
 ## [0.2.89] - 2026-12-21
 
