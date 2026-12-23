@@ -144,6 +144,17 @@ describe("PR follow-through on standard GitHub events", () => {
 		await rm(home, { recursive: true, force: true });
 	});
 	async function settled() {
+		// A duplicate check can still acquire the journal lock after the first
+		// dispatch completes. Drain checks and detached dispatch writes first.
+		await vi.waitFor(
+			() => {
+				// biome-ignore lint/complexity/useLiteralKeys: Inspect private lifecycle state in test teardown.
+				expect(router["inFlight"].size).toBe(0);
+				// biome-ignore lint/complexity/useLiteralKeys: Inspect private lifecycle state in test teardown.
+				expect(router["activeSessions"].size).toBe(0);
+			},
+			{ timeout: 5000 },
+		);
 		const root = join(home, "merge-conflict-dispatch");
 		await vi.waitFor(
 			async () => {
@@ -483,8 +494,7 @@ describe("PR follow-through on standard GitHub events", () => {
 			await deliver("pull_request", prEvent(), {
 				admission: "conflicts=on; freshness=rebase",
 			});
-			await dispatched(1);
-			await quiet();
+			await settled();
 			expect(runner).toHaveBeenCalledTimes(1);
 			expect(prompts()[0]!.startsWith("<merge_conflict_notification>")).toBe(
 				true,
