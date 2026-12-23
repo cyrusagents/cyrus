@@ -8,6 +8,13 @@ All notable changes to this project will be documented in this file.
 
 - Claude sessions now use [Agent SDK 0.3.357](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03357) with Claude Code 2.1.357 and [Anthropic SDK 1.25.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.25.0). Default tool permissions are unchanged. ([CYPACK-1705](https://linear.app/cyrusai/issue/CYPACK-1705), [#1677](https://github.com/cyrusagents/cyrus/pull/1677))
 
+  Cyrus imports API SDK message types. Hosted API-key validation calls standard
+  `messages.create` with a client-side timeout. Opt-in beta response resumption,
+  auto-resume middleware, the server-side timeout option, and the beta tool
+  runner's paused-turn fix are outside these call paths. The beta `stop_details`
+  type is now a union. Consumers must narrow it before reading refusal-specific
+  fields. Current callers leave those fields unread.
+
 ## [0.2.89] - 2026-12-21
 
 ### Changed
