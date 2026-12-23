@@ -56,11 +56,11 @@ export const REQUIRED_PROVENANCE = {
 // Keep the workspace-native pin separate from the immutable installed-runtime
 // receipt so a future source-only bump does not silently rewrite provenance.
 export const WORKSPACE_AGENT_RUNTIME = {
-	agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.354"],
-	native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.354"],
-	nativeClaudeCodeVersion: "2.1.354",
+	agentSdk: ["@anthropic-ai/claude-agent-sdk", "0.3.357"],
+	native: ["@anthropic-ai/claude-agent-sdk-darwin-arm64", "0.3.357"],
+	nativeClaudeCodeVersion: "2.1.357",
 	nativeExecutableSha256:
-		"249230c523fc20284f09e5f944511769cc4662a0e5799b37dbe545bd8d887618",
+		"c48f67bce7a56f3ee13922cb03cc0e5eaf5ced60bd23b4b367d9c77e6dc9d091",
 };
 const REQUIRED_TEST_RELEASE = {
 	channel: "test",
