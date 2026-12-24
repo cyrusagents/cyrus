@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- Patched security advisories in Hono and Axios. ([SEC2-36](https://linear.app/cyrusai/issue/SEC2-36/cyrusagentscyrus-security-patch-for-alert-215))
+- Patched security advisories in Hono and Axios. ([SEC2-36](https://linear.app/cyrusai/issue/SEC2-36/cyrusagentscyrus-security-patch-for-alert-215), [#1679](https://github.com/cyrusagents/cyrus/pull/1679))
 
 ## [0.2.89] - 2026-12-21
 
