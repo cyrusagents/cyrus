@@ -4,6 +4,10 @@ This changelog documents internal development changes, refactors, tooling update
 
 ## [Unreleased]
 
+### Fixed
+
+- Wait for pending GitHub follow-through checks and journal writes before removing test fixtures. ([CYPACK-1707](https://linear.app/cyrusai/issue/CYPACK-1707), [#1681](https://github.com/cyrusagents/cyrus/pull/1681))
+
 ## [0.2.89] - 2026-12-21
 
 ### Fixed
