@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Patched two X.509 name constraint advisories by updating node-forge to 1.5.0. ([SEC2-42](https://linear.app/cyrusai/issue/SEC2-42), [#1684](https://github.com/cyrusagents/cyrus/pull/1684))
 - Patched security advisories in Hono and Axios. ([SEC2-36](https://linear.app/cyrusai/issue/SEC2-36/cyrusagentscyrus-security-patch-for-alert-215), [#1679](https://github.com/cyrusagents/cyrus/pull/1679))
 
 ## [0.2.89] - 2026-12-21
