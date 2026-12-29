@@ -223,6 +223,13 @@ For multiple workspaces, specify which one:
 cyrus self-add-repo https://github.com/yourorg/yourrepo.git "My Workspace"
 ```
 
+The repository is named after the last part of its URL. If you already added a repository with that name from another owner, choose a different one:
+```bash
+cyrus self-add-repo https://github.com/otherorg/yourrepo.git --name otherorg-yourrepo
+```
+
+The name is also the folder name of the clone and, without `--label`, the routing label.
+
 You can run `cyrus self-add-repo` at any time, even while Cyrus is running. No restart is required—Cyrus will automatically pick up the new repository configuration.
 
 ### 5.3 Start Cyrus

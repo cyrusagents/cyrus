@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `cyrus self-add-repo` accepts `--name <name>`, so repositories that have the same name under different owners can be added side by side. ([#1663](https://github.com/cyrusagents/cyrus/issues/1663))
+
 ### Fixed
 
 - Patched two X.509 name constraint advisories by updating node-forge to 1.5.0. ([SEC2-42](https://linear.app/cyrusai/issue/SEC2-42), [#1684](https://github.com/cyrusagents/cyrus/pull/1684))
