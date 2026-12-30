@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Claude sessions now use [Agent SDK 0.3.358](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03358) with Claude Code 2.1.358 and [Anthropic SDK 1.25.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.25.0). Default tool permissions are unchanged. ([CYPACK-1714](https://linear.app/cyrusai/issue/CYPACK-1714), [#1687](https://github.com/cyrusagents/cyrus/pull/1687))
+
 ### Fixed
 
 - Patched two X.509 name constraint advisories by updating node-forge to 1.5.0. ([SEC2-42](https://linear.app/cyrusai/issue/SEC2-42), [#1684](https://github.com/cyrusagents/cyrus/pull/1684))
