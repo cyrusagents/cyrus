@@ -250,6 +250,86 @@ describe("SelfAddRepoCommand", () => {
 		});
 	});
 
+	describe("Custom Name", () => {
+		const url = "https://github.com/fabrikam/foo.git";
+
+		beforeEach(() => {
+			mocks.mockReadFileSync.mockReturnValue(
+				JSON.stringify({
+					linearWorkspaces: {
+						"ws-123": {
+							linearToken: "token",
+							linearRefreshToken: "refresh",
+							linearWorkspaceName: "Test Workspace",
+						},
+					},
+					repositories: [
+						{
+							id: "existing",
+							name: "foo",
+							linearWorkspaceId: "ws-123",
+							githubUrl: "https://github.com/contoso/foo",
+						},
+					],
+				}),
+			);
+		});
+
+		it.each([
+			"-n",
+			"--name",
+		])("should add a repository with the same name as an existing one when %s is provided", async (flag) => {
+			await expect(
+				command.execute([url, flag, "fabrikam-foo"]),
+			).rejects.toThrow("process.exit called");
+			expect(mockExit).toHaveBeenCalledWith(0);
+
+			const repositoryPath = "/home/user/.cyrus/repos/fabrikam-foo";
+			expect(mocks.mockExecSync).toHaveBeenCalledWith(
+				`git clone ${url} ${repositoryPath}`,
+				{ stdio: "inherit" },
+			);
+
+			const writtenConfig = JSON.parse(
+				mocks.mockWriteFileSync.mock.calls[0][1],
+			);
+			expect(writtenConfig.repositories).toHaveLength(2);
+			expect(writtenConfig.repositories[1]).toMatchObject({
+				name: "fabrikam-foo",
+				repositoryPath,
+				githubUrl: "https://github.com/fabrikam/foo",
+				routingLabels: ["fabrikam-foo"],
+			});
+		});
+
+		it("should suggest --name when the name is already taken", async () => {
+			await expect(command.execute([url])).rejects.toThrow(
+				"process.exit called",
+			);
+			expect(mockExit).toHaveBeenCalledWith(1);
+			expect(mockApp.logger.error).toHaveBeenCalledWith(
+				expect.stringContaining("--name"),
+			);
+		});
+
+		it.each([
+			"fabrikam/foo",
+			"..",
+			"foo bar",
+			"$(id)",
+		])("should reject the name %j", async (name) => {
+			await expect(command.execute([url, "--name", name])).rejects.toThrow(
+				"process.exit called",
+			);
+			expect(mockExit).toHaveBeenCalledWith(1);
+			expect(mockApp.logger.error).toHaveBeenCalledWith(
+				expect.stringContaining("Invalid name"),
+			);
+			expect(mocks.mockExecSync).not.toHaveBeenCalled();
+			expect(mocks.mockWriteFileSync).not.toHaveBeenCalled();
+		});
+	});
+
 	describe("Linear Credentials", () => {
 		it("should error when no Linear credentials exist", async () => {
 			mocks.mockReadFileSync.mockReturnValue(

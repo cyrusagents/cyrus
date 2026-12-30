@@ -67,6 +67,7 @@ interface WorkspaceCredentials {
  *   cyrus self-add-repo <url> <workspace>    # no prompts
  *   cyrus self-add-repo <url> -l <labels>    # custom routing labels (comma-separated)
  *   cyrus self-add-repo <url> <workspace> -l <labels>
+ *   cyrus self-add-repo <url> -n <name>      # custom name, e.g. if another owner has a repo with the same name
  *
  * Routing labels are used to route Linear issues to this repository.
  * If not specified, defaults to the repository name.
@@ -101,6 +102,7 @@ export class SelfAddRepoCommand extends BaseCommand {
 		// Parse flags
 		let customLabels: string[] | null = null;
 		let baseBranchFlag: string | null = null;
+		let nameFlag: string | null = null;
 		const positionalArgs: string[] = [];
 		for (let i = 0; i < args.length; i++) {
 			const arg = args[i];
@@ -113,6 +115,9 @@ export class SelfAddRepoCommand extends BaseCommand {
 			} else if ((arg === "-b" || arg === "--base-branch") && args[i + 1]) {
 				baseBranchFlag = args[i + 1]!;
 				i++; // Skip the branch value
+			} else if ((arg === "-n" || arg === "--name") && args[i + 1]) {
+				nameFlag = args[i + 1]!;
+				i++; // Skip the name value
 			} else {
 				positionalArgs.push(arg);
 			}
@@ -147,11 +152,24 @@ export class SelfAddRepoCommand extends BaseCommand {
 				}
 			}
 
-			// Extract repo name from URL
-			const repoName = url
-				.split("/")
-				.pop()
-				?.replace(/\.git$/, "");
+			// The name is also the folder name of the clone
+			if (
+				nameFlag !== null &&
+				(!/^[\w.-]+$/.test(nameFlag) || /^(\.+|\.git)$/i.test(nameFlag))
+			) {
+				this.logError(
+					`Invalid name '${nameFlag}': use only letters, numbers, '.', '_' and '-'`,
+				);
+				process.exit(1);
+			}
+
+			// Use the given name, or extract it from the URL
+			const repoName =
+				nameFlag ??
+				url
+					.split("/")
+					.pop()
+					?.replace(/\.git$/, "");
 			if (!repoName) {
 				this.logError("Could not extract repo name from URL");
 				process.exit(1);
@@ -163,7 +181,9 @@ export class SelfAddRepoCommand extends BaseCommand {
 					(r: EdgeConfig["repositories"][number]) => r.name === repoName,
 				)
 			) {
-				this.logError(`Repository '${repoName}' already exists in config`);
+				this.logError(
+					`Repository '${repoName}' already exists in config. To add a different repository with the same name, use --name <name>.`,
+				);
 				process.exit(1);
 			}
 

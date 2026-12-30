@@ -182,11 +182,15 @@ program
 		"-b, --base-branch <branch>",
 		"Base branch name (auto-detected from remote if not specified)",
 	)
+	.option(
+		"-n, --name <name>",
+		"Repository name in the config and folder name of the clone (defaults to the repo name from the URL)",
+	)
 	.action(
 		async (
 			url: string | undefined,
 			workspace: string | undefined,
-			cmdOpts: { label?: string; baseBranch?: string },
+			cmdOpts: { label?: string; baseBranch?: string; name?: string },
 		) => {
 			const opts = program.opts();
 			const app = new Application(
@@ -200,6 +204,9 @@ program
 			}
 			if (cmdOpts.baseBranch) {
 				args.push("-b", cmdOpts.baseBranch);
+			}
+			if (cmdOpts.name) {
+				args.push("-n", cmdOpts.name);
 			}
 			await new SelfAddRepoCommand(app).execute(args);
 		},
