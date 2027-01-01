@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Claude sessions now use [Agent SDK 0.3.358](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md#03358) with Claude Code 2.1.358 and [Anthropic SDK 1.25.0](https://github.com/anthropics/anthropic-sdk-typescript/releases/tag/sdk-v1.25.0). Default tool permissions are unchanged. ([CYPACK-1716](https://linear.app/cyrusai/issue/CYPACK-1716), [#1690](https://github.com/cyrusagents/cyrus/pull/1690))
+
 ### Fixed
 
 - Updated the egress proxy’s node-forge dependency to 1.6.0 for upstream certificate and PEM parsing hardening. ([SEC2-42](https://linear.app/cyrusai/issue/SEC2-42), [#1686](https://github.com/cyrusagents/cyrus/pull/1686))
